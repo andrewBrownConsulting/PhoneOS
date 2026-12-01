@@ -10,5 +10,6 @@ mkdir -p /home/user/.cache/phoneos/gallery && chown -R user /home/user/.cache/ph
 rm -rf /usr/local/share/phoneos-v2 && install -Dm644 -t /usr/local/share/phoneos-v2 /tmp/v2/apps/*.py /tmp/v2/session/sway.config /tmp/v2/session/keyboard.css &&
 install -Dm755 /tmp/v2/session/phoneos-v2-session /tmp/v2/session/phoneos-v2-reload -t /usr/local/bin &&
 install -Dm755 /tmp/v2/session/phoneos-v2.initd /etc/init.d/phoneos-v2 &&
+install -Dm644 /tmp/v2/session/90-phoneos-flash.rules /etc/udev/rules.d/90-phoneos-flash.rules && chmod 666 /sys/class/leds/*:flash/brightness &&
 if rc-service phoneos status >/dev/null 2>&1; then rc-service phoneos stop; fi; rc-update del phoneos default 2>/dev/null; rc-update add phoneos-v2 default &&
 if [ \"$FULL\" ] || ! rc-service phoneos-v2 status >/dev/null 2>&1; then rc-service phoneos-v2 restart; fi' && [ -z \"$FULL\" ] && phoneos-v2-reload || true"

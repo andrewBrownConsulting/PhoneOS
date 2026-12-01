@@ -14,9 +14,9 @@ from phoneos import U, App, log, open_app
 from gi.repository import GLib, Gst, Gtk
 
 BLACK = 16
-PREVIEW = "appsrc name=src is-live=true do-timestamp=true format=time ! glupload ! glcolorconvert ! glshader name=shader ! glvideoflip method=upper-right-diagonal ! gtk4paintablesink name=sink"
-PHOTO = "appsrc name=src caps=video/x-bayer,format=rggb,width={w},height={h},framerate=0/1 ! bayer2rgb ! videoflip method=counterclockwise ! videoconvert ! jpegenc quality=92 ! filesink location={f}"
-VIDEO = "appsrc name=src is-live=true do-timestamp=true format=time caps=video/x-raw,format=RGB,{caps},framerate=30/1 ! glupload ! glcolorconvert ! glshader name=shader ! glvideoflip method=counterclockwise ! gldownload ! videoconvert ! x264enc speed-preset=superfast tune=zerolatency pass=qual quantizer=23 ! h264parse ! matroskamux name=m ! filesink location={f} pulsesrc ! audioconvert ! opusenc ! m."
+PREVIEW = "appsrc name=src is-live=true do-timestamp=true format=time ! glupload ! glcolorconvert ! glshader name=shader ! glvideoflip name=flip method=upper-right-diagonal ! gtk4paintablesink name=sink"
+PHOTO = "appsrc name=src caps=video/x-bayer,format=rggb,width={w},height={h},framerate=0/1 ! bayer2rgb ! videoflip method={turn} ! videoconvert ! jpegenc quality=92 ! filesink location={f}"
+VIDEO = "appsrc name=src is-live=true do-timestamp=true format=time caps=video/x-raw,format=RGB,{caps},framerate=30/1 ! glupload ! glcolorconvert ! glshader name=shader ! glvideoflip method={turn} ! gldownload ! videoconvert ! x264enc speed-preset=superfast tune=zerolatency pass=qual quantizer=23 ! h264parse ! matroskamux name=m ! filesink location={f} pulsesrc ! audioconvert ! opusenc ! m."
 SHADER = """#version 100
 precision mediump float;
 varying vec2 v_texcoord;
@@ -27,6 +27,10 @@ void main() {
   gl_FragColor = vec4(pow(clamp(c, 0.0, 1.0), vec3(0.4545)), 1.0);
 }
 """
+FRONT, BACK = lc.properties.LocationEnum.Front, lc.properties.LocationEnum.Back
+TURN = {FRONT: ("upper-right-diagonal", "counterclockwise"), BACK: ("clockwise", "clockwise")}
+QUAD = {"imx371"}
+LEDS = list(Path("/sys/class/leds").glob("*:flash"))
 CSS = f".view {{ border-radius: {4 * U}px; margin: {8 * U}px; }}"
 
 
@@ -34,6 +38,14 @@ def stamp(folder, ext):
     path = Path.home() / folder
     path.mkdir(exist_ok=True)
     return path / time.strftime(f"PhoneOS-%Y%m%d-%H%M%S.{ext}")
+
+
+def torch(on):
+    for led in LEDS:
+        try:
+            (led / "brightness").write_text("255" if on else "0")
+        except OSError as e:
+            log(f"flash failed: {e}")
 
 
 def lut(gain, top):
@@ -53,13 +65,15 @@ def run_once(desc, data, **caps):
 
 
 class Sensor(threading.Thread):
-    def __init__(self, app, gains, previous):
+    def __init__(self, app, gains, previous, facing):
         super().__init__(daemon=True)
+        self.facing = facing
         self.app, self.photo_at, self.rows, self.gains, self.done, self.previous = app, None, 0, gains, False, previous
 
     def open(self):
         self.cm = lc.CameraManager.singleton()
-        self.cam = next(c for c in self.cm.cameras if c.properties[lc.properties.Location] == lc.properties.LocationEnum.Front)
+        self.cam = next(c for c in self.cm.cameras if c.properties[lc.properties.Location] == self.facing)
+        self.quad = self.cam.properties[lc.properties.Model] in QUAD
         self.cam.acquire()
         cfg = self.cam.generate_configuration([lc.StreamRole.Raw, lc.StreamRole.Viewfinder])
         cfg.at(1).size = lc.Size(320, 240)
@@ -113,7 +127,8 @@ class Sensor(threading.Thread):
             self.rows = (np.flatnonzero(raw[:, :64].any(axis=1))[-1] + 1) // 8 * 8
         raw = raw[: self.rows]
         tiles = raw[:, : self.w * 5 // 4].reshape(self.rows // 4, 4, self.w // 4, 5)
-        r, g, b = tiles[:, 0, :, 0], tiles[:, 0, :, 2], tiles[:, 2, :, 2]
+        q = 2 if self.quad else 1
+        r, g, b = tiles[:, 0, :, 0], tiles[:, 0, :, q], tiles[:, q, :, q]
         m = np.maximum(np.array([c[::8, ::8].mean() for c in (r, g, b)]) - BLACK, 1)
         target = np.clip(0.18 * (255 - BLACK) / m[1], 1, 16) * m[1] / m
         self.gains += (target - self.gains) * 0.1
@@ -123,14 +138,17 @@ class Sensor(threading.Thread):
             self.photo_at = None
 
     def save(self, raw, gains, tapped):
-        px = raw[:, : self.w * 5 // 4].reshape(self.rows, self.w // 4, 5)[:, :, :4].reshape(self.rows // 2, 2, self.w // 2, 2)
-        cells = px.sum(axis=(1, 3), dtype=np.uint16)
+        px = raw[:, : self.w * 5 // 4].reshape(self.rows, self.w // 4, 5)[:, :, :4]
+        if self.quad:
+            cells = px.reshape(self.rows // 2, 2, self.w // 2, 2).sum(axis=(1, 3), dtype=np.uint16)
+        else:
+            cells = px.reshape(self.rows, self.w).astype(np.uint16) * 4
         out = np.empty(cells.shape, np.uint8)
         for (y, x), k in zip(((0, 0), (0, 1), (1, 0), (1, 1)), gains[[0, 1, 1, 2]]):
             out[y::2, x::2] = lut(k, 1023)[cells[y::2, x::2]]
         path = stamp("Pictures", "jpg")
         part = path.with_suffix(".jpg.part")
-        ok = run_once(PHOTO, out, w=out.shape[1], h=out.shape[0], f=part)
+        ok = run_once(PHOTO, out, w=out.shape[1], h=out.shape[0], f=part, turn=TURN[self.facing][1])
         if ok:
             part.rename(path)
         GLib.idle_add(self.app.saved, ok, (time.monotonic() - tapped) * 1000)
@@ -142,6 +160,7 @@ class Camera(App):
 
     def build(self):
         self.frames, self.first, self.rec, self.camera, self.camera_was, self.caps = 0, False, None, None, None, None
+        self.facing, self.flash = BACK, False
         self.gains = np.array([2.0, 1.0, 2.0])
         self.preview = self.pipeline(PREVIEW)
         self.src = self.preview.get_by_name("src")
@@ -158,13 +177,30 @@ class Camera(App):
         if active and not self.camera:
             self.first = True
             log("camera starting")
-            self.camera = Sensor(self, self.gains, self.camera_was)
-            self.camera.start()
+            self.open()
         elif not active and self.camera:
             if self.rec:
                 self.stop(True)
-            self.camera.done = True
-            self.camera_was, self.camera = self.camera, None
+            self.close()
+
+    def open(self):
+        self.caps = None
+        self.preview.get_by_name("flip").props.method = TURN[self.facing][0]
+        self.camera = Sensor(self, self.gains, self.camera_was, self.facing)
+        self.camera.start()
+        self.say("")
+
+    def close(self):
+        torch(False)
+        self.camera.done = True
+        self.camera_was, self.camera = self.camera, None
+
+    def switch(self):
+        if self.camera and not self.rec:
+            log("camera switching")
+            self.close()
+            self.facing = FRONT if self.facing == BACK else BACK
+            self.open()
 
     def gesture(self, gesture):
         if gesture == "tap":
@@ -176,6 +212,11 @@ class Camera(App):
             self.tick()
         elif gesture in ("hold-end", "hold-cancel") and self.rec:
             self.stop(gesture == "hold-end")
+        elif gesture == "right":
+            self.switch()
+        elif gesture == "left" and self.facing == BACK and not self.rec:
+            self.flash = not self.flash
+            self.say("")
         elif gesture == "back":
             open_app("org.phoneos.Home")
 
@@ -212,7 +253,8 @@ class Camera(App):
         if self.rec:
             self.hint(**{"class": "rec", "label": text, "edges": "0"})
         else:
-            self.hint(label=text, tap="" if text else "Photo", hold="" if text else "Video", edges="0")
+            flash = self.facing == BACK and f"Flash {'on' if self.flash else 'off'}"
+            self.hint(label=text, tap="" if text else "Photo", hold="" if text else "Video", edges="0", left=flash or "", right="Front" if self.facing == BACK else "Back")
         if ms:
             GLib.timeout_add(ms, self.clear)
 
@@ -224,7 +266,14 @@ class Camera(App):
     def photo(self):
         if not self.camera:
             return
-        self.camera.photo_at = time.monotonic()
+        if self.flash and self.facing == BACK:
+            torch(True)
+            return GLib.timeout_add(600, self.shoot)
+        self.shoot()
+
+    def shoot(self):
+        if self.camera:
+            self.camera.photo_at = time.monotonic()
         self.view.set_opacity(0)
         GLib.timeout_add(120, lambda: self.view.set_opacity(1))
 
@@ -233,7 +282,9 @@ class Camera(App):
             return
         self.path = stamp("Videos", "mkv")
         self.part = self.path.with_suffix(".mkv.part")
-        rec = self.pipeline(VIDEO.format(caps=self.caps, f=self.part))
+        rec = self.pipeline(VIDEO.format(caps=self.caps, f=self.part, turn=TURN[self.facing][1]))
+        if self.flash and self.facing == BACK:
+            torch(True)
         rec.set_state(Gst.State.PLAYING)
         self.rec, self.inside, self.started = rec, True, time.monotonic()
         self.timer = GLib.timeout_add(250, self.tick)
@@ -246,6 +297,7 @@ class Camera(App):
 
     def stop(self, keep):
         rec, self.rec = self.rec, None
+        torch(False)
         GLib.source_remove(self.timer)
         threading.Thread(target=self.finish, args=(rec, keep, self.part, self.path)).start()
         self.say("Saving" if keep else "Cancelled", 0 if keep else 1500)
@@ -265,6 +317,7 @@ class Camera(App):
         GLib.idle_add(self.say, "Video saved" if keep else "Cancelled", 1500)
 
     def saved(self, ok, ms):
+        torch(False)
         log(f"photo {'saved' if ok else 'failed'} {ms:.0f} ms after tap")
         self.say("Saved" if ok else "Photo failed", 1500)
 
