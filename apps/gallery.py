@@ -25,6 +25,7 @@ CACHE = HOME / ".cache/phoneos/gallery"
 CACHE_CAP = 512 << 20
 SERVERS = ["http://192.168.1.158:2283", "https://photos.andrewb.site"]
 COLS, GAP = 3, 1
+SCROLL_TAU = 0.06
 CELL = (SCREEN.width - (COLS - 1) * GAP) // COLS
 CARD = int(SCREEN.width - 24 * U)
 ALBUM = int((SCREEN.width - 64 * U) / 2)
@@ -418,6 +419,7 @@ class Gallery(App):
         self.immich = Immich()
         self.loader = Loader(self.immich)
         self.items, self.periods, self.albums, self.remote, self.pending = [], {}, [], {"assets": [], "albums": []}, None
+        self.scroller_tick, self.scrolled_at = 0, 0.0
         self.status = Gtk.Label(css_classes=["sub"], halign=Gtk.Align.START, ellipsize=3, max_width_chars=1, hexpand=True, xalign=0)
         self.title = Gtk.Label(css_classes=["title"], halign=Gtk.Align.START)
         self.models = {name: Gtk.StringList() for name in ("Years", "Months", "All Photos", "albums", "album")}
@@ -734,7 +736,26 @@ class Gallery(App):
             c = min(max(c + dc, 0), grid.cols - 1)
             r = min(max(r + dr, 0), (n - 1) // grid.cols)
             at = min(r * grid.cols + c, n - 1)
-        grid.scroll_to(at, Gtk.ListScrollFlags.SELECT, None)
+        model.set_selected(at)
+        adj = grid.get_parent().get_vadjustment()
+        h = adj.get_upper() / ((n - 1) // grid.cols + 1)
+        top = at // grid.cols * h
+        self.scroll = adj, min(max(adj.get_value(), top + h - adj.get_page_size()), top)
+        if not self.scroller_tick:
+            self.scrolled_at = GLib.get_monotonic_time() / 1e6
+            self.scroller_tick = grid.add_tick_callback(self.scroll_step)
+
+    def scroll_step(self, grid, clock):
+        adj, target = self.scroll
+        now = clock.get_frame_time() / 1e6
+        dt, self.scrolled_at = min(now - self.scrolled_at, 0.05), now
+        value = adj.get_value()
+        if abs(target - value) < 1:
+            adj.set_value(target)
+            self.scroller_tick = 0
+            return False
+        adj.set_value(value + (target - value) * (1 - math.exp(-dt / SCROLL_TAU)))
+        return True
 
     def hints(self):
         page, name = self.pages.get_visible_child_name(), self.current()

@@ -7,10 +7,12 @@ from phoneos import SCREEN, U, band, log, open_app, style
 from gi.repository import Gio, GLib, Gtk
 
 HOLD_MS, STILL, MOVE, EDGE, NOTCH, FAST = 400, 3 * U, 12 * U, 52 * U, 26 * U, 0.3 * U
+DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
 DEFAULT = {"up": "Back", "down": "Home"}
 HINTS = {"up": "ˆ {}", "down": "ˇ {}", "left": "‹ {}", "right": "{} ›", "tap": "{}", "hold": "Hold: {}"}
 CSS = f"""
 .pad {{ background: #16161e; border: 1px solid #23232e; border-radius: {32 * U}px; margin: {8 * U}px; }}
+.pad.glide {{ border-color: #34344a; }}
 .pad.rec {{ background: #2a1216; border-color: #ef4444; }}
 .hint {{ color: #5a5a70; font-size: {12 * U}px; margin: {10 * U}px {16 * U}px; }}
 .ring {{ border: {U}px solid #23232e; border-radius: 999px; padding: {12 * U}px; margin: {4 * U}px; }}
@@ -43,7 +45,7 @@ class Pad:
         drag.connect("drag-update", self.update)
         drag.connect("drag-end", self.end)
         self.win.add_controller(drag)
-        self.group, self.timer = None, 0
+        self.group, self.timer, self.glider = None, 0, 0
         self.show({})
         events = Gio.Subprocess.new(["swaymsg", "-m", "-t", "subscribe", '["window"]'], Gio.SubprocessFlags.STDOUT_PIPE)
         self.events = Gio.DataInputStream.new(events.get_stdout_pipe())
@@ -84,7 +86,7 @@ class Pad:
             self.hints[key].set_opacity(1 if value else 0)
         self.label.set_label(self.state.get("label", ""))
         self.label.set_visible(bool(self.label.get_label()))
-        self.pad.set_css_classes(["pad", *self.state.get("class", "").split()])
+        self.pad.set_css_classes(["pad", *self.state.get("class", "").split(), *["glide"] * bool(self.glider)])
 
     def send(self, gesture):
         log(f"send {gesture}")
@@ -94,7 +96,8 @@ class Pad:
             self.group.activate_action("pad", GLib.Variant("s", gesture))
 
     def begin(self, gesture, x, y):
-        self.x, self.y, self.rest, self.mode = x, y, None, None
+        self.stop_glide()
+        self.x, self.y, self.rest, self.mode, self.trail = x, y, None, None, []
         self.timer = GLib.timeout_add(HOLD_MS, self.held)
 
     def held(self):
@@ -115,11 +118,9 @@ class Pad:
                 self.inside = inside
                 self.send("hold-in" if inside else "hold-out")
         elif self.mode == "drag":
-            for axis, back, forth in ((0, "left", "right"), (1, "up", "down")):
-                steps = int(((dx, dy)[axis] - self.origin[axis]) / NOTCH)
-                self.origin[axis] += steps * NOTCH
-                for _ in range(abs(steps)):
-                    self.send(f"drag-{back if steps < 0 else forth}")
+            now = time.monotonic()
+            self.trail = [s for s in self.trail if now - s[0] < TRAIL] + [(now, dx, dy)]
+            self.travel(dx, dy)
         elif (moved := math.hypot(dx, dy)) > MOVE:
             self.stop_timer()
             fast = not self.rest or moved - self.rest[1] > FAST * (time.monotonic() - self.rest[0]) * 1000
@@ -132,11 +133,52 @@ class Pad:
         if self.mode == "hold":
             self.send("hold-end" if self.inside else "hold-cancel")
         elif self.mode == "drag":
-            self.send("drag-end")
+            self.fling(dx, dy)
         elif self.mode == "swipe":
             self.send(direction(dx, dy))
         else:
             self.send(self.edge())
+
+    def travel(self, dx, dy):
+        for axis, back, forth in ((0, "left", "right"), (1, "up", "down")):
+            steps = int(((dx, dy)[axis] - self.origin[axis]) / NOTCH)
+            self.origin[axis] += steps * NOTCH
+            for _ in range(abs(steps)):
+                self.send(f"drag-{back if steps < 0 else forth}")
+
+    def fling(self, dx, dy):
+        now = time.monotonic()
+        recent = [s for s in self.trail if now - s[0] < TRAIL]
+        if not recent or now - recent[0][0] < 0.01:
+            return self.send("drag-end")
+        ms = (now - recent[0][0]) * 1000
+        v = [(dx - recent[0][1]) / ms, (dy - recent[0][2]) / ms]
+        v[abs(v[0]) > abs(v[1])] = 0
+        if math.hypot(*v) < 2 * STOP_SPEED:
+            return self.send("drag-end")
+        self.pos, self.v, self.last = [dx, dy], v, now
+        self.glider = self.win.add_tick_callback(lambda *_: self.glide())
+        self.pad.add_css_class("glide")
+
+    def glide(self):
+        now = time.monotonic()
+        ms, self.last = (now - self.last) * 1000, now
+        self.pos = [p + v * ms for p, v in zip(self.pos, self.v)]
+        self.v = [v * DECAY**ms for v in self.v]
+        self.travel(*self.pos)
+        if math.hypot(*self.v) > STOP_SPEED:
+            return True
+        self.glider = 0
+        self.pad.remove_css_class("glide")
+        self.send("drag-end")
+        return False
+
+    def stop_glide(self):
+        if self.glider:
+            self.win.remove_tick_callback(self.glider)
+            self.glider = 0
+            self.pad.remove_css_class("glide")
+            self.send("drag-end")
 
     def edge(self):
         w, h = self.win.get_width(), self.win.get_height()
