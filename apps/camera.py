@@ -33,6 +33,8 @@ TURN = {FRONT: "counterclockwise", BACK: "clockwise"}
 QUAD = {"imx371"}
 BATCH = itertools.count(1)
 STALL_S = 0.6
+DEAD_MS = 4000
+REAR = False
 LEDS = list(Path("/sys/class/leds").glob("*:flash"))
 BACKLIGHT = next(Path("/sys/class/backlight").glob("*"), None)
 CSS = f".view {{ border-radius: {4 * U}px; margin: {8 * U}px; }}\nwindow.lit {{ background: #ffffff; }}"
@@ -144,7 +146,7 @@ class Sensor(threading.Thread):
                     self.cam.queue_request(req)
         except Exception as e:
             log(f"camera failed: {e}")
-            GLib.idle_add(self.app.say, f"Camera failed: {e}")
+            GLib.idle_add(self.app.say, "Camera failed")
         finally:
             self.close()
         return True
@@ -198,7 +200,7 @@ class Camera(App):
 
     def build(self):
         self.frames, self.first, self.rec, self.camera, self.camera_was, self.caps = 0, False, None, None, None, None
-        self.facing, self.flash, self.lit = BACK, False, None
+        self.facing, self.flash, self.lit = BACK if REAR else FRONT, False, None
         self.gains = np.array([2.0, 1.0, 2.0])
         self.preview = self.pipeline(PREVIEW)
         self.src = self.preview.get_by_name("src")
@@ -224,7 +226,14 @@ class Camera(App):
     def open(self):
         self.camera = Sensor(self, self.gains, self.camera_was, self.facing)
         self.camera.start()
+        GLib.timeout_add(DEAD_MS, self.check, self.camera)
         self.say("")
+
+    def check(self, sensor):
+        if sensor is self.camera and not sensor.live:
+            log("camera not responding")
+            self.say("Camera not responding")
+        return False
 
     def close(self):
         torch(False)
@@ -233,7 +242,7 @@ class Camera(App):
         self.camera_was, self.camera = self.camera, None
 
     def switch(self):
-        if self.camera and self.camera.live and not self.rec:
+        if REAR and self.camera and self.camera.live and not self.rec:
             log("camera switching")
             self.close()
             self.facing = FRONT if self.facing == BACK else BACK
@@ -292,7 +301,7 @@ class Camera(App):
         if self.rec:
             self.hint(**{"class": "rec", "label": text, "edges": "0"})
         else:
-            self.hint(label=text, tap="" if text else "camera-photo-symbolic", hold="" if text else "camera-video-symbolic", edges="0", left="flash-symbolic" if self.flash else "flash-off-symbolic", right="camera-switch-symbolic")
+            self.hint(label=text, tap="" if text else "camera-photo-symbolic", hold="" if text else "camera-video-symbolic", edges="0", left="flash-symbolic" if self.flash else "flash-off-symbolic", right="camera-switch-symbolic" if REAR else "")
         if ms:
             GLib.timeout_add(ms, self.clear)
 
