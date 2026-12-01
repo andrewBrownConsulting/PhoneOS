@@ -180,6 +180,7 @@ class Music(App):
         self.at = {page: None for page in LISTS}
         self.lists, self.scrolls, self.notes = {}, {}, {}
         self.playlist, self.scrub, self.came_from, self.playing = None, None, "menu", False
+        self.target = None
         toggle = Gio.SimpleAction(name="play-pause")
         toggle.connect("activate", lambda *_: self.toggle())
         self.add_action(toggle)
@@ -383,7 +384,7 @@ class Music(App):
         self.player.set_state(Gst.State.NULL)
         self.player.set_property("uri", self.server.stream(song))
         self.player.set_state(Gst.State.PLAYING)
-        self.playing, self.lines, self.line_at = True, [], None
+        self.playing, self.lines, self.line_at, self.target = True, [], None, None
         self.show_song()
         if song.get("cover"):
             background(lambda: self.server.cover(song["cover"]), lambda r: self.got_cover(r, song))
@@ -441,7 +442,7 @@ class Music(App):
         song = self.current()
         if not song:
             return True
-        at = self.scrub if self.scrub is not None else self.position()
+        at = self.scrub if self.scrub is not None else self.landed()
         length = song["duration"] or 1
         where = f"{self.source} · {self.index + 1} of {len(self.queue)}"
         for bar, (_, parts) in ((self.np_bar, self.np_times), (self.ly_bar, self.ly_times)):
@@ -497,7 +498,18 @@ class Music(App):
             self.playing = False
             self.hints()
 
+    def landed(self):
+        now = self.position()
+        if self.target is None:
+            return now
+        seconds, since = self.target
+        if abs(now - seconds) < 1 or GLib.get_monotonic_time() - since > 5_000_000:
+            self.target = None
+            return now
+        return seconds
+
     def seek(self, seconds):
+        self.target = seconds, GLib.get_monotonic_time()
         self.player.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT, int(seconds * Gst.SECOND))
 
     def failed(self, bus, message):
@@ -593,7 +605,7 @@ class Music(App):
         parts = gesture.split(":")
         length = self.current()["duration"] or 1
         if self.scrub is None:
-            self.scrub_from = self.position()
+            self.scrub_from = self.landed()
         self.scrub = min(max(self.scrub_from + float(parts[1]) * length, 0), length)
         if parts[0] == "slide-end":
             self.seek(self.scrub)
