@@ -31,7 +31,8 @@ FRONT, BACK = lc.properties.LocationEnum.Front, lc.properties.LocationEnum.Back
 TURN = {FRONT: ("upper-right-diagonal", "counterclockwise"), BACK: ("clockwise", "clockwise")}
 QUAD = {"imx371"}
 LEDS = list(Path("/sys/class/leds").glob("*:flash"))
-CSS = f".view {{ border-radius: {4 * U}px; margin: {8 * U}px; }}"
+BACKLIGHT = next(Path("/sys/class/backlight").glob("*"), None)
+CSS = f".view {{ border-radius: {4 * U}px; margin: {8 * U}px; }}\nwindow.lit {{ background: #ffffff; }}"
 
 
 def stamp(folder, ext):
@@ -46,6 +47,15 @@ def torch(on):
             (led / "brightness").write_text("255" if on else "0")
         except OSError as e:
             log(f"flash failed: {e}")
+
+
+def backlight(level=None):
+    try:
+        if level is None:
+            return (BACKLIGHT / "brightness").read_text().strip()
+        (BACKLIGHT / "brightness").write_text(level)
+    except (OSError, TypeError) as e:
+        log(f"backlight failed: {e}")
 
 
 def lut(gain, top):
@@ -160,7 +170,7 @@ class Camera(App):
 
     def build(self):
         self.frames, self.first, self.rec, self.camera, self.camera_was, self.caps = 0, False, None, None, None, None
-        self.facing, self.flash = BACK, False
+        self.facing, self.flash, self.lit = BACK, False, None
         self.gains = np.array([2.0, 1.0, 2.0])
         self.preview = self.pipeline(PREVIEW)
         self.src = self.preview.get_by_name("src")
@@ -192,6 +202,7 @@ class Camera(App):
 
     def close(self):
         torch(False)
+        self.light(False)
         self.camera.done = True
         self.camera_was, self.camera = self.camera, None
 
@@ -214,7 +225,7 @@ class Camera(App):
             self.stop(gesture == "hold-end")
         elif gesture == "right":
             self.switch()
-        elif gesture == "left" and self.facing == BACK and not self.rec:
+        elif gesture == "left" and not self.rec:
             self.flash = not self.flash
             self.say("")
         elif gesture == "back":
@@ -253,8 +264,7 @@ class Camera(App):
         if self.rec:
             self.hint(**{"class": "rec", "label": text, "edges": "0"})
         else:
-            flash = self.facing == BACK and f"Flash {'on' if self.flash else 'off'}"
-            self.hint(label=text, tap="" if text else "Photo", hold="" if text else "Video", edges="0", left=flash or "", right="Front" if self.facing == BACK else "Back")
+            self.hint(label=text, tap="" if text else "camera-photo-symbolic", hold="" if text else "camera-video-symbolic", edges="0", left="flash-symbolic" if self.flash else "flash-off-symbolic", right="camera-switch-symbolic")
         if ms:
             GLib.timeout_add(ms, self.clear)
 
@@ -266,16 +276,31 @@ class Camera(App):
     def photo(self):
         if not self.camera:
             return
-        if self.flash and self.facing == BACK:
-            torch(True)
+        if self.flash:
+            self.light(True)
             return GLib.timeout_add(600, self.shoot)
         self.shoot()
+
+    def light(self, on):
+        if self.facing == BACK:
+            return torch(on)
+        if on and self.lit is None:
+            self.lit = backlight()
+            backlight((BACKLIGHT / "max_brightness").read_text().strip() if BACKLIGHT else None)
+            self.win.add_css_class("lit")
+            self.view.set_opacity(0)
+        elif not on and self.lit is not None:
+            backlight(self.lit)
+            self.lit = None
+            self.win.remove_css_class("lit")
+            self.view.set_opacity(1)
 
     def shoot(self):
         if self.camera:
             self.camera.photo_at = time.monotonic()
-        self.view.set_opacity(0)
-        GLib.timeout_add(120, lambda: self.view.set_opacity(1))
+        if self.lit is None:
+            self.view.set_opacity(0)
+            GLib.timeout_add(120, lambda: self.view.set_opacity(1))
 
     def record(self):
         if not self.camera or not self.caps:
@@ -317,7 +342,7 @@ class Camera(App):
         GLib.idle_add(self.say, "Video saved" if keep else "Cancelled", 1500)
 
     def saved(self, ok, ms):
-        torch(False)
+        self.light(False)
         log(f"photo {'saved' if ok else 'failed'} {ms:.0f} ms after tap")
         self.say("Saved" if ok else "Photo failed", 1500)
 

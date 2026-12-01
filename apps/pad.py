@@ -10,14 +10,17 @@ from gi.repository import Gio, GLib, Gtk
 HOLD_MS, STILL, MOVE, EDGE, NOTCH, FAST = 400, 3 * U, 12 * U, 52 * U, 26 * U, 0.3 * U
 DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
 BAR = int(36 * U)
-DEFAULT = {"up": "Back", "home": "Home"}
-HINTS = {"up": "ˆ {}", "down": "ˇ {}", "home": "ˆ {}", "left": "‹ {}", "right": "{} ›", "tap": "{}", "hold": "Hold: {}"}
+DEFAULT = {"up": "go-previous-symbolic", "home": "go-home-symbolic"}
+HINTS = ("up", "down", "home", "left", "right", "tap", "hold")
 CSS = f"""
 .pad {{ background: #16161e; border: 1px solid #23232e; border-radius: {32 * U}px; margin: {8 * U}px; }}
 .pad.glide {{ border-color: #34344a; }}
 .pad.rec {{ background: #2a1216; border-color: #ef4444; }}
-.hint {{ color: #5a5a70; font-size: {12 * U}px; margin: {10 * U}px {16 * U}px; }}
+.hint {{ color: #5a5a70; -gtk-icon-size: {20 * U}px; margin: {12 * U}px {18 * U}px; }}
 .ring {{ border: {U}px solid #23232e; border-radius: 999px; padding: {12 * U}px; margin: {4 * U}px; }}
+.ring .hint {{ color: #8a8aa0; -gtk-icon-size: {22 * U}px; margin: 0; }}
+.held {{ border: {U}px dashed #34344a; border-radius: 999px; padding: {7 * U}px; margin-top: {10 * U}px; }}
+.held .hint {{ -gtk-icon-size: {16 * U}px; margin: 0; }}
 .dot {{ background: #34344a; border-radius: 999px; min-width: {10 * U}px; min-height: {10 * U}px; }}
 .rec .dot {{ background: #ef4444; min-width: {16 * U}px; min-height: {16 * U}px; }}
 .rec .ring {{ border-color: transparent; }}
@@ -32,12 +35,16 @@ class Pad:
     def __init__(self):
         style(CSS)
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-        self.hints = {key: Gtk.Label(css_classes=["hint"]) for key in HINTS}
+        self.hints = {key: Gtk.Image(css_classes=["hint"]) for key in HINTS}
         self.label = Gtk.Label(css_classes=["label"])
         ring = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["ring"])
-        ring.append(Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["dot"]))
+        self.dot = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["dot"])
+        ring.append(self.dot)
+        ring.append(self.hints["tap"])
+        self.held = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["held"])
+        self.held.append(self.hints["hold"])
         middle = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        for widget in (ring, self.label, self.hints["tap"], self.hints["hold"]):
+        for widget in (ring, self.label, self.held):
             middle.append(widget)
         row = Gtk.CenterBox(start_widget=self.hints["left"], center_widget=middle, end_widget=self.hints["right"])
         self.pad = Gtk.CenterBox(orientation=Gtk.Orientation.VERTICAL, css_classes=["pad"])
@@ -109,11 +116,13 @@ class Pad:
 
     def show(self, state):
         self.state = {**DEFAULT, **state}
-        for key, text in HINTS.items():
+        for key in HINTS:
             value = self.state.get(key, "")
-            self.hints[key].set_label(text.format(value))
-            self.hints[key].set_opacity(1 if value else 0)
-            self.hints[key].set_visible(bool(value) or key != "down")
+            self.hints[key].set_from_icon_name(value or None)
+            holder = self.held if key == "hold" else self.hints[key]
+            holder.set_opacity(1 if value else 0)
+            holder.set_visible(bool(value) or key not in ("down", "tap"))
+        self.dot.set_visible(not self.state.get("tap"))
         self.label.set_label(self.state.get("label", ""))
         self.label.set_visible(bool(self.label.get_label()))
         self.pad.set_css_classes(["pad", *self.state.get("class", "").split(), *["glide"] * bool(self.glider)])

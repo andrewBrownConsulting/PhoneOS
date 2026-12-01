@@ -11,6 +11,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk
 
 SCREEN = Gdk.Display.get_default().get_monitors()[0].get_geometry()
 U = SCREEN.width / 400
+Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 CSS = 'window { background: #0f0f14; color: #ffffff; font-family: "Droid Sans"; }\n'
 

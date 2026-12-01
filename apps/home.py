@@ -43,7 +43,7 @@ class Home(App):
             box.append(widget)
         self.tick()
         GLib.timeout_add_seconds(1, self.tick)
-        self.hint(up="Back", home="")
+        self.hint(home="")
         return box
 
     def tick(self):
@@ -74,7 +74,7 @@ class Home(App):
             self.cells[self.at].remove_css_class("highlight")
         self.at = at
         self.cells[at].add_css_class("highlight")
-        self.hint(up="Back", home="", tap="Open")
+        self.hint(home="", tap="go-next-symbolic")
 
 
 Home().run(sys.argv)

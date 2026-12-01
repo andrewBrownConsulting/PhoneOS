@@ -760,13 +760,13 @@ class Gallery(App):
     def hints(self):
         page, name = self.pages.get_visible_child_name(), self.current()
         if page == "photo":
-            return self.hint(left="Next", right="Prev", tap="Zoom")
+            return self.hint(left="media-skip-forward-symbolic", right="media-skip-backward-symbolic", tap="zoom-in-symbolic")
         chosen = self.grids[name].get_model().get_selected() != NONE
-        hints = {"tap": "Open" if chosen else ""}
+        hints = {"tap": "go-next-symbolic" if chosen else ""}
         if name in SEGMENTS:
-            hints.update(right="Albums", hold=SEGMENTS[(SEGMENTS.index(name) + 1) % 3])
+            hints.update(right="folder-pictures-symbolic", hold="zoom-out-symbolic" if name == "All Photos" else "zoom-in-symbolic")
         elif name == "albums":
-            hints.update(left="Library")
+            hints.update(left="image-x-generic-symbolic")
         self.hint(**hints)
 
     def shown(self, active):

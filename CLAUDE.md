@@ -16,7 +16,8 @@ the least code possible. No code comments.
   Pad talks to the focused app (Sway focus events) over GApplication's standard org.gtk.Actions: it activates
   the `pad` action with the gesture name (back, down, left, right, tap, hold, hold-in, hold-out, hold-end,
   hold-cancel, drag-up/down/left/right, drag-end; home is the Pad's own) and shows the app's stateful
-  `pad-state` action (a{ss}: up, down, home, left, right, tap, hold, label, class, edges). Apps release hardware
+  `pad-state` action (a{ss}: up, down, home, left, right, tap, hold, label, class, edges). Hints are symbolic icon names
+  (Adwaita, or apps/icons), never words; label is status text. Apps release hardware
   when their window loses focus. Switching is a Sway focus change; each app opens on its own workspace.
 - V1 (~/LocalStorage/PhoneOS) is read-only reference: reuse ideas and, only where off-the-shelf fails,
   small proven pieces of code.

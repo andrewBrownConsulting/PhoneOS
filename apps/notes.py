@@ -133,9 +133,9 @@ class Notes(App):
 
     def hints(self):
         if self.pages.get_visible_child_name() == "edit":
-            return self.hint(up="Notes", tap="Type", down="Keyboard")
+            return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic")
         picked = self.at is not None
-        self.hint(up="Back", hold="New note", tap="Open" if picked else "", left="Delete" if picked else "", right="Undo" if self.deleted else "")
+        self.hint(hold="document-new-symbolic", tap="go-next-symbolic" if picked else "", left="user-trash-symbolic" if picked else "", right="edit-undo-symbolic" if self.deleted else "")
 
     def gesture(self, gesture):
         if self.pages.get_visible_child_name() == "edit":
