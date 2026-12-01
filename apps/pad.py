@@ -10,8 +10,8 @@ from gi.repository import Gio, GLib, Gtk
 HOLD_MS, STILL, MOVE, EDGE, NOTCH, FAST = 400, 3 * U, 12 * U, 52 * U, 26 * U, 0.3 * U
 DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
 BAR = int(36 * U)
-DEFAULT = {"up": "go-previous-symbolic", "home": "go-home-symbolic"}
-HINTS = ("up", "down", "home", "left", "right", "tap", "hold")
+DEFAULT = {"up": "go-previous-symbolic"}
+HINTS = ("up", "down", "left", "right", "tap", "hold")
 CSS = f"""
 .pad {{ background: #16161e; border: 1px solid #23232e; border-radius: {32 * U}px; margin: {8 * U}px; }}
 .pad.glide {{ border-color: #34344a; }}
@@ -50,10 +50,7 @@ class Pad:
         self.pad = Gtk.CenterBox(orientation=Gtk.Orientation.VERTICAL, css_classes=["pad"])
         self.pad.set_start_widget(self.hints["up"])
         self.pad.set_center_widget(row)
-        bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        bottom.append(self.hints["down"])
-        bottom.append(self.hints["home"])
-        self.pad.set_end_widget(bottom)
+        self.pad.set_end_widget(self.hints["down"])
         self.win = band(self.pad, "bottom", SCREEN.height // 3)
         handle = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["handle"])
         self.keybar = band(Gtk.Box(css_classes=["keybar"], hexpand=True, vexpand=True), "bottom", BAR, "BOTTOM", False)
@@ -121,7 +118,7 @@ class Pad:
             self.hints[key].set_from_icon_name(value or None)
             holder = self.held if key == "hold" else self.hints[key]
             holder.set_opacity(1 if value else 0)
-            holder.set_visible(bool(value) or key not in ("down", "tap"))
+            holder.set_visible(bool(value) or key != "tap")
         self.dot.set_visible(not self.state.get("tap"))
         self.label.set_label(self.state.get("label", ""))
         self.label.set_visible(bool(self.label.get_label()))
