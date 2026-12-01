@@ -563,7 +563,7 @@ class Music(App):
     def hints(self):
         page = self.pages.get_visible_child_name()
         queued = bool(self.current())
-        skips = {"left": "media-skip-forward-symbolic", "right": "media-skip-backward-symbolic"} if queued else {}
+        skips = {"left": "media-skip-backward-symbolic", "right": "media-skip-forward-symbolic"} if queued else {}
         if page in ("now", "lyrics"):
             tap = "media-playback-pause-symbolic" if self.playing else "media-playback-start-symbolic"
             return self.hint(tap=tap, hold="audio-x-generic-symbolic" if page == "lyrics" else "format-justify-left-symbolic", slide="1", **skips)
@@ -577,9 +577,9 @@ class Music(App):
         page = self.pages.get_visible_child_name()
         if gesture == "back":
             return self.back(page)
-        if gesture == "left":
-            return self.skip(1)
         if gesture == "right":
+            return self.skip(1)
+        if gesture == "left":
             return self.skip(-1)
         if page in ("now", "lyrics"):
             if gesture == "tap":
@@ -611,7 +611,7 @@ class Music(App):
         if parts[0] == "slide-end":
             fraction, speed, self.scrub = float(parts[1]), float(parts[2]), None if abs(float(parts[2])) > FLICK else self.scrub
             if self.scrub is None:
-                return self.skip(1 if fraction < 0 else -1)
+                return self.skip(1 if fraction > 0 else -1)
             self.seek(self.scrub)
             self.scrub = None
         self.tick()
