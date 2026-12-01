@@ -6,7 +6,7 @@ the least code possible. No code comments.
 
 - Stack: postmarketOS on the OnePlus 6 (V1's phone and scripts live in ~/LocalStorage/PhoneOS, which is the
   reference for phone access: SSH over USB at 172.16.42.1 or Wi-Fi 192.168.1.112, user `user`, see its
-  scripts/ssh.sh and scripts/phone-lock.sh). Session: cage (one-app kiosk). Camera: libcamera through
+  scripts/ssh.sh and scripts/phone-lock.sh). Session: Sway (off-the-shelf wlroots compositor, configured by text, IPC via swaymsg); the status bar and the Pad are their own programs on the layer-shell (gtk4-layer-shell) with exclusive zones, and apps are separate programs shown full size in the middle (Andy, 1 Dec: start as we mean to continue, use a compositor, don't worry about the cost). Camera: libcamera through
   GStreamer `libcamerasrc`. Apps: Python + GTK4 (PyGObject).
 - V1 (~/LocalStorage/PhoneOS) is read-only reference: reuse ideas and, only where off-the-shelf fails,
   small proven pieces of code.

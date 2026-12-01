@@ -23,6 +23,12 @@ A Linux-based phone OS where gestures and AI are fully supported input methods.
 5. **AI has full control.** Every feature is also usable by the assistant through a tool the app declares.
 6. **Animations show state, never delay it.**
 
+## The screen: three programs (Andy, 1 Dec 2026)
+
+The compositor shows three bands, each its own program: the status bar at the top, the focused app in the
+middle, and the gesture Pad in the bottom third. The status bar and the Pad are always there and never
+change size; switching apps only changes the middle. The Pad sends gestures to the focused app.
+
 ## The Pad (universal mapping, from V1)
 
 The Pad is always exactly the bottom third of the screen. Never change its size, for any app or any reason
