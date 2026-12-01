@@ -3,17 +3,15 @@ import math
 import subprocess
 import time
 
-import gi
-
 from phoneos import SCREEN, U, band, log, open_app, style
 
-gi.require_version("Gtk4LayerShell", "1.0")
-from gi.repository import Gio, GLib, Gtk, Gtk4LayerShell as Layer
+from gi.repository import Gio, GLib, Gtk
 
 HOLD_MS, STILL, MOVE, EDGE, NOTCH, FAST = 400, 3 * U, 12 * U, 52 * U, 26 * U, 0.3 * U
 DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
-DEFAULT = {"up": "Back", "down": "Home"}
-HINTS = {"up": "ˆ {}", "down": "ˇ {}", "left": "‹ {}", "right": "{} ›", "tap": "{}", "hold": "Hold: {}"}
+BAR = int(36 * U)
+DEFAULT = {"up": "Back", "home": "Home"}
+HINTS = {"up": "ˆ {}", "down": "ˇ {}", "home": "ˆ {}", "left": "‹ {}", "right": "{} ›", "tap": "{}", "hold": "Hold: {}"}
 CSS = f"""
 .pad {{ background: #16161e; border: 1px solid #23232e; border-radius: {32 * U}px; margin: {8 * U}px; }}
 .pad.glide {{ border-color: #34344a; }}
@@ -23,6 +21,9 @@ CSS = f"""
 .dot {{ background: #34344a; border-radius: 999px; min-width: {10 * U}px; min-height: {10 * U}px; }}
 .rec .dot {{ background: #ef4444; min-width: {16 * U}px; min-height: {16 * U}px; }}
 .rec .ring {{ border-color: transparent; }}
+
+.keybar {{ background: #16161e; }}
+.handle {{ background: #3a3a48; border-radius: 999px; min-width: {36 * U}px; min-height: {4 * U}px; }}
 .label {{ font-size: {28 * U}px; font-weight: 700; font-feature-settings: "tnum"; }}
 """
 
@@ -42,8 +43,19 @@ class Pad:
         self.pad = Gtk.CenterBox(orientation=Gtk.Orientation.VERTICAL, css_classes=["pad"])
         self.pad.set_start_widget(self.hints["up"])
         self.pad.set_center_widget(row)
-        self.pad.set_end_widget(self.hints["down"])
+        bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        bottom.append(self.hints["down"])
+        bottom.append(self.hints["home"])
+        self.pad.set_end_widget(bottom)
         self.win = band(self.pad, "bottom", SCREEN.height // 3)
+        handle = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["handle"])
+        self.keybar = band(Gtk.Box(css_classes=["keybar"], hexpand=True, vexpand=True), "bottom", BAR, "BOTTOM", False)
+        self.keybar.get_child().append(Gtk.Box(hexpand=True))
+        self.keybar.get_child().append(handle)
+        self.keybar.get_child().append(Gtk.Box(hexpand=True))
+        pull = Gtk.GestureDrag()
+        pull.connect("drag-end", self.pulled)
+        self.keybar.add_controller(pull)
         self.bus.signal_subscribe("sm.puri.OSK0", "org.freedesktop.DBus.Properties", "PropertiesChanged", "/sm/puri/OSK0", None, 0, self.keyboard)
         drag = Gtk.GestureDrag()
         drag.connect("drag-begin", self.begin)
@@ -61,7 +73,13 @@ class Pad:
         shown = signal[-1].unpack()[1].get("Visible")
         if shown is not None:
             log(f"keyboard {shown}")
-            Layer.set_exclusive_zone(self.win, -1) if shown else Layer.auto_exclusive_zone_enable(self.win)
+            self.win.set_visible(not shown)
+            self.keybar.set_visible(shown)
+
+    def pulled(self, gesture, dx, dy):
+        if dy > MOVE and dy > abs(dx):
+            log("keyboard dismissed")
+            self.bus.call("sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "SetVisible", GLib.Variant("(b)", (False,)), None, 0, -1, None, None)
 
     def read(self):
         self.events.read_line_async(GLib.PRIORITY_DEFAULT, None, self.event)
@@ -95,6 +113,7 @@ class Pad:
             value = self.state.get(key, "")
             self.hints[key].set_label(text.format(value))
             self.hints[key].set_opacity(1 if value else 0)
+            self.hints[key].set_visible(bool(value) or key != "down")
         self.label.set_label(self.state.get("label", ""))
         self.label.set_visible(bool(self.label.get_label()))
         self.pad.set_css_classes(["pad", *self.state.get("class", "").split(), *["glide"] * bool(self.glider)])
@@ -109,6 +128,7 @@ class Pad:
     def begin(self, gesture, x, y):
         self.stop_glide()
         self.x, self.y, self.rest, self.mode, self.trail = x, y, None, None, []
+        self.bottom = y > self.win.get_height() - EDGE
         self.timer = GLib.timeout_add(HOLD_MS, self.held)
 
     def held(self):
@@ -134,6 +154,9 @@ class Pad:
             self.travel(dx, dy)
         elif (moved := math.hypot(dx, dy)) > MOVE:
             self.stop_timer()
+            if self.bottom and -dy > abs(dx):
+                self.mode = "home"
+                return
             fast = not self.rest or moved - self.rest[1] > FAST * (time.monotonic() - self.rest[0]) * 1000
             self.mode, self.origin = "swipe" if fast else "drag", [dx, dy]
         elif moved < STILL or not self.rest:
@@ -141,7 +164,10 @@ class Pad:
 
     def end(self, gesture, dx, dy):
         self.stop_timer()
-        if self.mode == "hold":
+        if self.mode == "home":
+            if dy < -MOVE:
+                self.send("home")
+        elif self.mode == "hold":
             self.send("hold-end" if self.inside else "hold-cancel")
         elif self.mode == "drag":
             self.fling(dx, dy)
@@ -193,7 +219,7 @@ class Pad:
 
     def edge(self):
         w, h = self.win.get_width(), self.win.get_height()
-        near = min((self.x, "left"), (w - self.x, "right"), (self.y, "back"), (h - self.y, "home"))
+        near = min((self.x, "left"), (w - self.x, "right"), (self.y, "back"), (h - self.y, "down"))
         return near[1] if self.state.get("edges") != "0" and near[0] < EDGE else "tap"
 
 
@@ -207,7 +233,7 @@ def focused(node=None):
 def direction(dx, dy):
     if abs(dx) > abs(dy):
         return "left" if dx < 0 else "right"
-    return "back" if dy < 0 else "home"
+    return "back" if dy < 0 else "down"
 
 
 Pad()

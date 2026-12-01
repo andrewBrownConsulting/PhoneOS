@@ -10,12 +10,13 @@ the least code possible. No code comments.
   GStreamer `libcamerasrc`. Apps: Python + GTK4 (PyGObject).
 - Programs (apps/): statusbar.py and pad.py (layer-shell bands), home.py, camera.py, gallery.py and notes.py
   (apps), phoneos.py (shared: units, style, Sway helpers, the App base). Keyboard: squeekboard (off the shelf,
-  input-method-v2), scaled to exactly the Pad's third and themed by session/keyboard.css; while it is visible
-  the Pad drops its exclusive zone and sits under it, so apps never resize. Notes are Markdown files in ~/Notes. Each app is a Gtk.Application `org.phoneos.<Name>`; the
+  input-method-v2), themed by session/keyboard.css and scaled to the Pad's third
+  minus the Pad's keyboard bar (a bottom-layer band arranged on top of it; swipe down on it hides the
+  keyboard). While it is visible the Pad is hidden, so apps never resize. Notes are Markdown files in ~/Notes. Each app is a Gtk.Application `org.phoneos.<Name>`; the
   Pad talks to the focused app (Sway focus events) over GApplication's standard org.gtk.Actions: it activates
-  the `pad` action with the gesture name (back, left, right, tap, hold, hold-in, hold-out, hold-end,
+  the `pad` action with the gesture name (back, down, left, right, tap, hold, hold-in, hold-out, hold-end,
   hold-cancel, drag-up/down/left/right, drag-end; home is the Pad's own) and shows the app's stateful
-  `pad-state` action (a{ss}: up, down, left, right, tap, hold, label, class, edges). Apps release hardware
+  `pad-state` action (a{ss}: up, down, home, left, right, tap, hold, label, class, edges). Apps release hardware
   when their window loses focus. Switching is a Sway focus change; each app opens on its own workspace.
 - V1 (~/LocalStorage/PhoneOS) is read-only reference: reuse ideas and, only where off-the-shelf fails,
   small proven pieces of code.
@@ -29,3 +30,5 @@ the least code possible. No code comments.
   Keyboard v2 iOS-style row, Notes, Music, Gallery, Alfred summon, Volume, Lyrics).
 - Gesture grammar: docs/GESTURES-V1.md (the universal Pad mapping section is current; app details are V1).
 - Usability review and the undo / error / Pad-hint models: docs/USABILITY-REVIEW-V1.md.
+- Deploy: scripts/deploy.sh copies and restarts our programs in place (phoneos-v2-reload: Sway keeps running,
+  open apps come back on their workspaces); scripts/deploy.sh full restarts the whole session.

@@ -2,12 +2,13 @@
 set -e
 cd "$(dirname "$0")/.."
 SSH=${SSH:-$HOME/LocalStorage/PhoneOS/scripts/ssh.sh}
+FULL=$(test "$1" = full && echo 1 || true)
 SUDO='echo 147147 | sudo -S -p ""'
 tar -c apps/*.py session | "$SSH" "rm -rf /tmp/v2 && mkdir /tmp/v2 && tar -x -C /tmp/v2 && $SUDO sh -c '
 apk add -q sway grim adwaita-icon-theme gtk4-layer-shell networkmanager libcamera-ipa py3-libcamera py3-numpy py3-gobject3 gtk4.0 gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-plugins-rs-gtk4 gst-libav libglycin squeekboard &&
 mkdir -p /home/user/.cache/phoneos/gallery && chown -R user /home/user/.cache/phoneos &&
 rm -rf /usr/local/share/phoneos-v2 && install -Dm644 -t /usr/local/share/phoneos-v2 /tmp/v2/apps/*.py /tmp/v2/session/sway.config /tmp/v2/session/keyboard.css &&
-install -Dm755 /tmp/v2/session/phoneos-v2-session /usr/local/bin/phoneos-v2-session &&
+install -Dm755 /tmp/v2/session/phoneos-v2-session /tmp/v2/session/phoneos-v2-reload -t /usr/local/bin &&
 install -Dm755 /tmp/v2/session/phoneos-v2.initd /etc/init.d/phoneos-v2 &&
 if rc-service phoneos status >/dev/null 2>&1; then rc-service phoneos stop; fi; rc-update del phoneos default 2>/dev/null; rc-update add phoneos-v2 default &&
-rc-service phoneos-v2 restart'"
+if [ \"$FULL\" ] || ! rc-service phoneos-v2 status >/dev/null 2>&1; then rc-service phoneos-v2 restart; fi' && [ -z \"$FULL\" ] && phoneos-v2-reload || true"

@@ -35,7 +35,8 @@ The Pad is always exactly the bottom third of the screen. Never change its size,
 (Andy, 1 Dec 2026). Apps fit their content into the space above it.
 
 
-Quick swipe up = back, quick swipe down = home, left/right = the app's own, middle tap = action,
+Quick swipe up = back, a swipe up that starts on the Pad's bottom edge = home (Andy, 1 Dec 2026),
+quick swipe down and left/right = the app's own, middle tap = action,
 middle hold = long action. Sliding off the Pad cancels an action (not navigation). Invisible 45-degree
 edge zones: a still tap on an edge = that edge's swipe. Hold-to-confirm fills the Pad's border.
 Undo takes the top half of the Pad while it is available.

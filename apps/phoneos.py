@@ -35,17 +35,19 @@ def open_app(app_id):
         sway(f"workspace {name}; exec python3 {HERE}/{name}.py")
 
 
-def band(child, edge, height):
+def band(child, edge, height, layer="TOP", show=True):
     gi.require_version("Gtk4LayerShell", "1.0")
     from gi.repository import Gtk4LayerShell as Layer
 
     os.environ.pop("LD_PRELOAD", None)
     win = Gtk.Window(child=child, default_height=height)
     Layer.init_for_window(win)
+    Layer.set_layer(win, getattr(Layer.Layer, layer))
     for side in (edge, "left", "right"):
         Layer.set_anchor(win, getattr(Layer.Edge, side.upper()), True)
     Layer.auto_exclusive_zone_enable(win)
-    win.present()
+    if show:
+        win.present()
     return win
 
 

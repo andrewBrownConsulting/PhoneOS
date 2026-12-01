@@ -90,8 +90,8 @@ class Notes(App):
         return self.pages
 
     def load(self, keep=None):
-        self.notes = sorted((Note(p) for p in NOTES.glob("*.md")), key=lambda n: n.when, reverse=True)
         self.list.remove_all()
+        self.notes = sorted((Note(p) for p in NOTES.glob("*.md")), key=lambda n: n.when, reverse=True)
         for note in self.notes:
             section, stamp = ago(note.when)
             top = Gtk.Box()
@@ -133,7 +133,7 @@ class Notes(App):
 
     def hints(self):
         if self.pages.get_visible_child_name() == "edit":
-            return self.hint(up="Notes", tap="Type")
+            return self.hint(up="Notes", tap="Type", down="Keyboard")
         picked = self.at is not None
         self.hint(up="Back", hold="New note", tap="Open" if picked else "", left="Delete" if picked else "", right="Undo" if self.deleted else "")
 
@@ -141,7 +141,7 @@ class Notes(App):
         if self.pages.get_visible_child_name() == "edit":
             if gesture == "back":
                 self.close()
-            elif gesture == "tap":
+            elif gesture in ("tap", "down"):
                 self.type()
         elif gesture == "back":
             open_app("org.phoneos.Home")
