@@ -1,0 +1,44 @@
+* {
+    border-width: 0;
+    outline: none;
+    box-shadow: none;
+    background-image: none;
+}
+sq_view {
+    background: #16161e;
+    color: #ffffff;
+    font-family: "Droid Sans";
+    border: none;
+    padding: 4px 2px;
+}
+sq_view sq_button {
+    background: #3a3a48;
+    color: #ffffff;
+    border: none;
+    border-radius: 4px;
+    box-shadow: 0 1px 0 #0a0a0f;
+    margin: 4px 2px;
+    font-size: 13px;
+}
+sq_view sq_button.altline,
+sq_view sq_button.special,
+sq_view sq_button.wide,
+sq_view sq_button.action {
+    background: #262632;
+    color: #e8e8ee;
+    font-size: 9px;
+}
+sq_view sq_button:active {
+    background: #55556e;
+}
+sq_view sq_button.locked,
+sq_view sq_button.latched {
+    background: #e8e8ee;
+    color: #0f0f14;
+}
+sq_view sq_button#Return,
+sq_view sq_button#return,
+sq_view sq_button.enter {
+    background: #3b82f6;
+    color: #ffffff;
+}

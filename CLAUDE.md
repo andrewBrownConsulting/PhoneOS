@@ -8,8 +8,10 @@ the least code possible. No code comments.
   reference for phone access: SSH over USB at 172.16.42.1 or Wi-Fi 192.168.1.112, user `user`, see its
   scripts/ssh.sh and scripts/phone-lock.sh). Session: Sway (off-the-shelf wlroots compositor, configured by text, IPC via swaymsg); the status bar and the Pad are their own programs on the layer-shell (gtk4-layer-shell) with exclusive zones, and apps are separate programs shown full size in the middle (Andy, 1 Dec: start as we mean to continue, use a compositor, don't worry about the cost). Camera: libcamera through
   GStreamer `libcamerasrc`. Apps: Python + GTK4 (PyGObject).
-- Programs (apps/): statusbar.py and pad.py (layer-shell bands), home.py and camera.py (apps), phoneos.py
-  (shared: units, style, Sway helpers, the App base). Each app is a Gtk.Application `org.phoneos.<Name>`; the
+- Programs (apps/): statusbar.py and pad.py (layer-shell bands), home.py, camera.py, gallery.py and notes.py
+  (apps), phoneos.py (shared: units, style, Sway helpers, the App base). Keyboard: squeekboard (off the shelf,
+  input-method-v2), scaled to exactly the Pad's third and themed by session/keyboard.css; while it is visible
+  the Pad drops its exclusive zone and sits under it, so apps never resize. Notes are Markdown files in ~/Notes. Each app is a Gtk.Application `org.phoneos.<Name>`; the
   Pad talks to the focused app (Sway focus events) over GApplication's standard org.gtk.Actions: it activates
   the `pad` action with the gesture name (back, left, right, tap, hold, hold-in, hold-out, hold-end,
   hold-cancel, drag-up/down/left/right, drag-end; home is the Pad's own) and shows the app's stateful

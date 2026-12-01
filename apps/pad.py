@@ -3,8 +3,12 @@ import math
 import subprocess
 import time
 
+import gi
+
 from phoneos import SCREEN, U, band, log, open_app, style
-from gi.repository import Gio, GLib, Gtk
+
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Gio, GLib, Gtk, Gtk4LayerShell as Layer
 
 HOLD_MS, STILL, MOVE, EDGE, NOTCH, FAST = 400, 3 * U, 12 * U, 52 * U, 26 * U, 0.3 * U
 DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
@@ -40,6 +44,7 @@ class Pad:
         self.pad.set_center_widget(row)
         self.pad.set_end_widget(self.hints["down"])
         self.win = band(self.pad, "bottom", SCREEN.height // 3)
+        self.bus.signal_subscribe("sm.puri.OSK0", "org.freedesktop.DBus.Properties", "PropertiesChanged", "/sm/puri/OSK0", None, 0, self.keyboard)
         drag = Gtk.GestureDrag()
         drag.connect("drag-begin", self.begin)
         drag.connect("drag-update", self.update)
@@ -51,6 +56,12 @@ class Pad:
         self.events = Gio.DataInputStream.new(events.get_stdout_pipe())
         self.read()
         self.follow(focused())
+
+    def keyboard(self, *signal):
+        shown = signal[-1].unpack()[1].get("Visible")
+        if shown is not None:
+            log(f"keyboard {shown}")
+            Layer.set_exclusive_zone(self.win, -1) if shown else Layer.auto_exclusive_zone_enable(self.win)
 
     def read(self):
         self.events.read_line_async(GLib.PRIORITY_DEFAULT, None, self.event)
