@@ -218,10 +218,11 @@ class Pad:
             if self.bottom and -dy > abs(dx):
                 self.mode = "home"
                 return
-            if self.state.get("slide") and abs(dx) > abs(dy):
+            fast = not self.rest or moved - self.rest[1] > FAST * (time.monotonic() - self.rest[0]) * 1000
+            slide = self.state.get("slide")
+            if slide and abs(dx) > abs(dy) and (slide != "slow" or not fast):
                 self.mode = "slide"
                 return
-            fast = not self.rest or moved - self.rest[1] > FAST * (time.monotonic() - self.rest[0]) * 1000
             self.mode, self.origin = "swipe" if fast else "drag", [dx, dy]
         elif moved < STILL or not self.rest:
             self.rest = time.monotonic(), moved
