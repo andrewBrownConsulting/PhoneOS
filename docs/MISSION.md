@@ -25,6 +25,10 @@ A Linux-based phone OS where gestures and AI are fully supported input methods.
 
 ## The Pad (universal mapping, from V1)
 
+The Pad is always exactly the bottom third of the screen. Never change its size, for any app or any reason
+(Andy, 1 Dec 2026). Apps fit their content into the space above it.
+
+
 Quick swipe up = back, quick swipe down = home, left/right = the app's own, middle tap = action,
 middle hold = long action. Sliding off the Pad cancels an action (not navigation). Invisible 45-degree
 edge zones: a still tap on an edge = that edge's swipe. Hold-to-confirm fills the Pad's border.
