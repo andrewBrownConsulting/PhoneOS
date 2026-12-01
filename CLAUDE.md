@@ -8,7 +8,8 @@ the least code possible. No code comments.
   reference for phone access: SSH over USB at 172.16.42.1 or Wi-Fi 192.168.1.112, user `user`, see its
   scripts/ssh.sh and scripts/phone-lock.sh). Session: Sway (off-the-shelf wlroots compositor, configured by text, IPC via swaymsg); the status bar and the Pad are their own programs on the layer-shell (gtk4-layer-shell) with exclusive zones, and apps are separate programs shown full size in the middle (Andy, 1 Dec: start as we mean to continue, use a compositor, don't worry about the cost). Camera: libcamera through
   GStreamer `libcamerasrc`. Apps: Python + GTK4 (PyGObject).
-- Programs (apps/): statusbar.py and pad.py (layer-shell bands), home.py, camera.py, gallery.py and notes.py
+- Programs (apps/): statusbar.py and pad.py (layer-shell bands), buttons.py (power and volume keys from Sway
+  nop bindings, the volume bar), home.py, camera.py, gallery.py and notes.py
   (apps), phoneos.py (shared: units, style, Sway helpers, the App base). Keyboard: squeekboard (off the shelf,
   input-method-v2), themed by session/keyboard.css and scaled to the Pad's third
   minus the Pad's keyboard bar (a bottom-layer band arranged on top of it; swipe down on it hides the

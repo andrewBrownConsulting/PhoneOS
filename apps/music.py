@@ -11,7 +11,7 @@ import gi
 gi.require_version("Gst", "1.0")
 gi.require_version("GdkPixbuf", "2.0")
 from phoneos import U, App, log, open_app
-from gi.repository import Gdk, GdkPixbuf, GLib, Gst, Gtk, Pango
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gst, Gtk, Pango
 
 SERVERS = [("http://192.168.1.158:8090", 0.8), ("https://listen.andrewb.site", 4)]
 SESSION = Path.home() / ".config/PhoneOS/home-music"
@@ -180,6 +180,9 @@ class Music(App):
         self.at = {page: None for page in LISTS}
         self.lists, self.scrolls, self.notes = {}, {}, {}
         self.playlist, self.scrub, self.came_from, self.playing = None, None, "menu", False
+        toggle = Gio.SimpleAction(name="play-pause")
+        toggle.connect("activate", lambda *_: self.toggle())
+        self.add_action(toggle)
         self.player = Gst.ElementFactory.make("playbin3") or Gst.ElementFactory.make("playbin")
         self.player.connect("source-setup", self.source_setup)
         bus = self.player.get_bus()
