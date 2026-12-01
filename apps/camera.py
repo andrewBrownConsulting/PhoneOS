@@ -24,7 +24,7 @@ varying vec2 v_texcoord;
 uniform sampler2D tex;
 uniform float r, g, b, m;
 void main() {
-  vec3 c = (texture2D(tex, vec2(v_texcoord.x, mix(v_texcoord.y, 1.0 - v_texcoord.y, m))).rgb - 0.0627) * vec3(r, g, b) / 0.9373;
+  vec3 c = (texture2D(tex, vec2(mix(v_texcoord.x, 1.0 - v_texcoord.x, m), v_texcoord.y)).rgb - 0.0627) * vec3(r, g, b) / 0.9373;
   gl_FragColor = vec4(pow(clamp(c, 0.0, 1.0), vec3(0.4545)), 1.0);
 }
 """
@@ -32,7 +32,7 @@ FRONT, BACK = lc.properties.LocationEnum.Front, lc.properties.LocationEnum.Back
 TURN = {FRONT: "counterclockwise", BACK: "clockwise"}
 QUAD = {"imx371"}
 BATCH = itertools.count(1)
-STALL_S = 1.5
+STALL_S = 0.6
 LEDS = list(Path("/sys/class/leds").glob("*:flash"))
 BACKLIGHT = next(Path("/sys/class/backlight").glob("*"), None)
 CSS = f".view {{ border-radius: {4 * U}px; margin: {8 * U}px; }}\nwindow.lit {{ background: #ffffff; }}"
@@ -117,9 +117,7 @@ class Sensor(threading.Thread):
     def run(self):
         if self.previous:
             self.previous.join()
-        for attempt in range(3):
-            if self.stream() or self.done:
-                break
+        while not self.stream() and not self.done:
             log("camera stalled, reopening")
         log("camera released")
 
