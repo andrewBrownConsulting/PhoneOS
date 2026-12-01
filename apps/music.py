@@ -17,7 +17,8 @@ SERVERS = [("http://192.168.1.158:8090", 0.8), ("https://listen.andrewb.site", 4
 SESSION = Path.home() / ".config/PhoneOS/home-music"
 COVERS = Path.home() / ".cache/phoneos/music/covers"
 COOKIE = "hm_session"
-LISTS = ("menu", "playlists", "songs")
+LISTS = ("menu", "search", "playlists", "songs")
+SEARCH_MS = 300
 FLICK = 1.5
 GLIDE_S = 0.35
 CSS = f"""
@@ -182,7 +183,7 @@ class Music(App):
         self.at = {page: None for page in LISTS}
         self.lists, self.scrolls, self.notes = {}, {}, {}
         self.playlist, self.scrub, self.came_from, self.playing = None, None, "menu", False
-        self.target = None
+        self.target, self.songs_from = None, "playlists"
         toggle = Gio.SimpleAction(name="play-pause")
         toggle.connect("activate", lambda *_: self.toggle())
         self.add_action(toggle)
@@ -194,7 +195,7 @@ class Music(App):
         bus.connect("message::error", self.failed)
 
         self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=150, vexpand=True)
-        for page, crumb, heading in (("menu", "", "Music"), ("playlists", "Music", "Playlists"), ("songs", "Music › Playlists", "")):
+        for page, crumb, heading in (("menu", "", "Music"), ("search", "Music", "Search"), ("playlists", "Music", "Playlists"), ("songs", "Music › Playlists", "")):
             self.pages.add_named(self.list_page(page, crumb, heading), page)
         self.pages.add_named(self.now_page(), "now")
         self.pages.add_named(self.lyrics_page(), "lyrics")
@@ -203,7 +204,7 @@ class Music(App):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.append(self.pages)
         box.append(self.mini)
-        self.fill("menu", [("Now Playing", "now"), ("Playlists", "playlists"), ("Shuffle all", "shuffle")])
+        self.fill("menu", [("Now Playing", "now"), ("Search", "search"), ("Playlists", "playlists"), ("Shuffle all", "shuffle")])
         self.load_playlists()
         GLib.timeout_add(250, self.tick)
         self.show_page("menu")
@@ -215,8 +216,14 @@ class Music(App):
             box.append(label(crumb, "crumb"))
         title = label(heading, "heading")
         if page == "songs":
-            self.songs_title = title
+            self.songs_title, self.songs_crumb = title, box.get_first_child()
         box.append(title)
+        if page == "search":
+            self.query = Gtk.SearchEntry(placeholder_text="Artists, albums, songs")
+            self.query.connect("search-changed", lambda _: self.search_later())
+            self.query.connect("activate", lambda _: self.searched())
+            self.searching = 0
+            box.append(self.query)
         self.notes[page] = label("", "note", visible=False, wrap=True)
         box.append(self.notes[page])
         self.lists[page] = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, activate_on_single_click=True)
@@ -313,10 +320,46 @@ class Music(App):
             box.append(label(item["name"], "item", hexpand=True))
             box.append(Gtk.Label(label=str(item.get("songCount", "")), css_classes=["side"]))
             box.append(Gtk.Image(icon_name="go-next-symbolic", css_classes=["chevron"]))
+        elif page == "search":
+            kind, data = item
+            texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, valign=Gtk.Align.CENTER)
+            texts.append(label(data["name"] if kind == "album" else data["title"], "item"))
+            texts.append(label(f"Album · {data.get('artist', '')}" if kind == "album" else f"{data['artist']} · {clock(data['duration'])}", "side"))
+            box.append(texts)
+            if kind == "album":
+                box.append(Gtk.Image(icon_name="go-next-symbolic", css_classes=["chevron"]))
         else:
             box.append(label(item["title"], "item", hexpand=True))
             box.append(Gtk.Label(label=clock(item["duration"]), css_classes=["side"]))
         return box
+
+    def search_later(self):
+        if self.searching:
+            GLib.source_remove(self.searching)
+        self.searching = GLib.timeout_add(SEARCH_MS, self.search)
+
+    def search(self):
+        self.searching = 0
+        text = self.query.get_text().strip()
+        if not text:
+            self.fill("search", [])
+            return False
+        background(lambda: self.server.sub("search3", query=text, artistCount=0, albumCount=10, songCount=50), lambda r: self.found(r, text))
+        return False
+
+    def found(self, result, text):
+        if text != self.query.get_text().strip() or self.trouble(result, "search"):
+            return
+        found = result.get("searchResult3", {})
+        items = [("album", a) for a in found.get("album", [])] + [("song", song_of(e)) for e in found.get("song", [])]
+        self.note("search", "" if items else f"Nothing for “{text}”")
+        self.fill("search", items)
+
+    def searched(self):
+        self.win.set_focus(None)
+        self.keyboard(False)
+        if self.items["search"]:
+            self.highlight("search", 0)
 
     def note(self, page, text):
         self.notes[page].set_label(text)
@@ -351,21 +394,35 @@ class Music(App):
                 return
             else:
                 self.show_page(item[1])
+        elif page == "search":
+            kind, data = item
+            if kind == "song":
+                songs = [d for k, d in self.items["search"] if k == "song"]
+                self.queue, self.source = songs, f"“{self.query.get_text().strip()}”"
+                self.play(songs.index(data))
+                return self.show_page("now")
+            self.playlist, self.songs_from = {"name": data["name"]}, "search"
+            self.songs_title.set_label(data["name"])
+            self.songs_crumb.set_label("Music › Search")
+            self.fill("songs", [])
+            self.show_page("songs")
+            background(lambda: self.server.sub("getAlbum", id=data["id"]), lambda r: self.got_songs(r, "album", "song"))
         elif page == "playlists":
-            self.playlist = item
+            self.playlist, self.songs_from = item, "playlists"
+            self.songs_crumb.set_label("Music › Playlists")
             self.songs_title.set_label(item["name"])
             self.fill("songs", [])
             self.show_page("songs")
-            background(lambda: self.server.sub("getPlaylist", id=item["id"]), lambda r: self.got_songs(r))
+            background(lambda: self.server.sub("getPlaylist", id=item["id"]), lambda r: self.got_songs(r, "playlist", "entry"))
         else:
             self.queue, self.source = list(self.items["songs"]), self.playlist["name"]
             self.play(at)
             self.show_page("now")
 
-    def got_songs(self, result):
+    def got_songs(self, result, key, entries):
         if self.trouble(result, "songs"):
             return
-        self.fill("songs", [song_of(e) for e in result.get("playlist", {}).get("entry", [])])
+        self.fill("songs", [song_of(e) for e in result.get(key, {}).get(entries, [])])
 
     def got_queue(self, result, key, entries):
         if self.trouble(result, "menu"):
@@ -519,7 +576,7 @@ class Music(App):
             return now
         seconds, since = self.target
         if abs(now - seconds) < 1 or GLib.get_monotonic_time() - since > 5_000_000:
-            self.target = None
+            self.target, self.songs_from = None, "playlists"
             return now
         return seconds
 
@@ -556,6 +613,9 @@ class Music(App):
         if page == "signin":
             self.user.grab_focus()
             self.keyboard(True)
+        elif page == "search" and not self.items["search"]:
+            self.query.grab_focus()
+            self.keyboard(True)
         self.hints()
 
     def highlight(self, page, at):
@@ -584,7 +644,7 @@ class Music(App):
         if page == "signin":
             return self.hint(tap="input-keyboard-symbolic")
         picked = self.at.get(page) is not None
-        tap = ("media-playback-start-symbolic" if page == "songs" else "go-next-symbolic") if picked else ""
+        tap = ("media-playback-start-symbolic" if page == "songs" else "go-next-symbolic") if picked else "input-keyboard-symbolic" if page == "search" else ""
         self.hint(tap=tap, navigate="1", down="audio-x-generic-symbolic" if queued else "", **skips)
 
     def gesture(self, gesture):
@@ -613,6 +673,9 @@ class Music(App):
         elif gesture in ("drag-up", "drag-down") and self.items[page]:
             at, step = self.at[page], -1 if gesture == "drag-up" else 1
             self.highlight(page, 0 if at is None else min(max(at + step, 0), len(self.items[page]) - 1))
+        elif gesture == "tap" and page == "search" and self.at[page] is None:
+            self.query.grab_focus()
+            self.keyboard(True)
         elif gesture == "tap" and self.at[page] is not None:
             self.choose(page, self.at[page])
 
@@ -643,7 +706,10 @@ class Music(App):
             self.keyboard(False)
             open_app("org.phoneos.Home")
         else:
-            self.show_page({"playlists": "menu", "songs": "playlists"}[page])
+            if page == "search":
+                self.win.set_focus(None)
+                self.keyboard(False)
+            self.show_page({"playlists": "menu", "search": "menu", "songs": self.songs_from}[page])
 
 
 Gst.init(None)
