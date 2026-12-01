@@ -234,6 +234,7 @@ class Pager(Gtk.Widget):
         self.app, self.seq, self.at, self.tex, self.sizes = app, [], 0, {}, {}
         self.dx = self.dy = self.px = self.py = 0.0
         self.zoom, self.anim, self.tick_id, self.pinching = 1.0, None, 0, False
+        self.mode = None
         drag = Gtk.GestureDrag()
         drag.connect("drag-begin", self.begin)
         drag.connect("drag-update", self.update)
@@ -335,6 +336,19 @@ class Pager(Gtk.Widget):
             else:
                 self.animate(dy=0)
         self.mode = None
+
+    def slide(self, fraction):
+        if self.zoom > 1.01:
+            return
+        if self.mode != "page":
+            self.begin(None, 0, 0)
+            self.mode = "page"
+        self.update(None, fraction * self.get_width(), 0)
+
+    def slide_end(self, fraction, speed):
+        if self.mode == "page":
+            self.vel = (speed * self.get_width(), 0.0)
+            self.end(None, fraction * self.get_width(), 0)
 
     def go(self, step):
         self.settle()
@@ -705,6 +719,12 @@ class Gallery(App):
         page, name = self.pages.get_visible_child_name(), self.current()
         if gesture == "back":
             self.back()
+        elif page == "photo" and gesture.startswith("slide"):
+            parts = gesture.split(":")
+            if parts[0] == "slide":
+                self.pager.slide(float(parts[1]))
+            else:
+                self.pager.slide_end(float(parts[1]), float(parts[2]))
         elif page == "photo":
             if gesture in ("left", "right"):
                 self.pager.go(1 if gesture == "left" else -1)
@@ -760,7 +780,7 @@ class Gallery(App):
     def hints(self):
         page, name = self.pages.get_visible_child_name(), self.current()
         if page == "photo":
-            return self.hint(left="media-skip-forward-symbolic", right="media-skip-backward-symbolic", tap="zoom-in-symbolic")
+            return self.hint(left="media-skip-forward-symbolic", right="media-skip-backward-symbolic", tap="zoom-in-symbolic", slide="1")
         chosen = self.grids[name].get_model().get_selected() != NONE
         hints = {"tap": "go-next-symbolic" if chosen else ""}
         if name in SEGMENTS:

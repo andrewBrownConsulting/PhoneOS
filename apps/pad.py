@@ -199,6 +199,10 @@ class Pad:
             if not (0 <= x < self.win.get_width() and 0 <= y < self.win.get_height()):
                 self.mode = "cancelled"
                 self.unfill()
+        elif self.mode == "slide":
+            now = time.monotonic()
+            self.trail = [s for s in self.trail if now - s[0] < TRAIL] + [(now, dx, dy)]
+            self.send(f"slide:{dx / self.win.get_width():.4f}")
         elif self.mode == "hold":
             x, y = self.x + dx, self.y + dy
             inside = 0 <= x < self.win.get_width() and 0 <= y < self.win.get_height()
@@ -214,6 +218,9 @@ class Pad:
             if self.bottom and -dy > abs(dx):
                 self.mode = "home"
                 return
+            if self.state.get("slide") and abs(dx) > abs(dy):
+                self.mode = "slide"
+                return
             fast = not self.rest or moved - self.rest[1] > FAST * (time.monotonic() - self.rest[0]) * 1000
             self.mode, self.origin = "swipe" if fast else "drag", [dx, dy]
         elif moved < STILL or not self.rest:
@@ -228,6 +235,11 @@ class Pad:
                 self.send("home")
         elif self.mode == "hold":
             self.send("hold-end" if self.inside else "hold-cancel")
+        elif self.mode == "slide":
+            now, w = time.monotonic(), self.win.get_width()
+            recent = [s for s in self.trail if now - s[0] < TRAIL]
+            speed = (dx - recent[0][1]) / w / (now - recent[0][0]) if recent and now - recent[0][0] > 0.01 else 0
+            self.send(f"slide-end:{dx / w:.4f}:{speed:.3f}")
         elif self.mode == "drag":
             self.fling(dx, dy)
         elif self.mode == "swipe":
