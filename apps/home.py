@@ -43,7 +43,7 @@ class Home(App):
             box.append(widget)
         self.tick()
         GLib.timeout_add_seconds(1, self.tick)
-        self.hint()
+        self.hint(navigate="1")
         return box
 
     def tick(self):
@@ -58,6 +58,8 @@ class Home(App):
     def gesture(self, gesture):
         if gesture in MOVES:
             self.move(*MOVES[gesture])
+        elif gesture == "navigate" and self.at is None:
+            self.move(0, 0)
         elif gesture == "tap" and self.at is not None:
             self.launch(APPS[self.at][0])
         elif gesture == "back":
@@ -74,7 +76,7 @@ class Home(App):
             self.cells[self.at].remove_css_class("highlight")
         self.at = at
         self.cells[at].add_css_class("highlight")
-        self.hint(tap="go-next-symbolic")
+        self.hint(tap="go-next-symbolic", navigate="1")
 
 
 Home().run(sys.argv)

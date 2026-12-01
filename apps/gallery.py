@@ -740,7 +740,9 @@ class Gallery(App):
             self.tabs["Albums"].set_active(True)
         elif gesture == "left" and name == "albums":
             self.tabs["Library"].set_active(True)
-        elif gesture == "hold" and name in SEGMENTS:
+        elif gesture == "navigate" and page != "photo" and self.grids[name].get_model().get_selected() == NONE:
+            self.move(name, 0, 0)
+        elif gesture == "down" and name in SEGMENTS:
             self.seg_buttons[SEGMENTS[(SEGMENTS.index(name) + 1) % 3]].set_active(True)
 
     def move(self, name, dr, dc):
@@ -782,9 +784,9 @@ class Gallery(App):
         if page == "photo":
             return self.hint(left="media-skip-forward-symbolic", right="media-skip-backward-symbolic", tap="zoom-in-symbolic", slide="1")
         chosen = self.grids[name].get_model().get_selected() != NONE
-        hints = {"tap": "go-next-symbolic" if chosen else ""}
+        hints = {"tap": "go-next-symbolic" if chosen else "", "navigate": "1"}
         if name in SEGMENTS:
-            hints.update(right="folder-pictures-symbolic", hold="zoom-out-symbolic" if name == "All Photos" else "zoom-in-symbolic")
+            hints.update(right="folder-pictures-symbolic", down="zoom-out-symbolic" if name == "All Photos" else "zoom-in-symbolic")
         elif name == "albums":
             hints.update(left="image-x-generic-symbolic")
         self.hint(**hints)

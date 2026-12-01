@@ -203,11 +203,10 @@ class Headphones(App):
         elif row:
             path, dev, _ = row
             connected = value(dev, "Connected", False)
-            tap = "" if connected else "view-refresh-symbolic" if path in self.errors else "bluetooth-active-symbolic"
-            hold = "bluetooth-disabled-symbolic" if connected and not self.search else ""
+            tap = "bluetooth-disabled-symbolic" if connected else "view-refresh-symbolic" if path in self.errors else "bluetooth-active-symbolic"
             forget = not self.search
         undo = self.forgetting or self.reconnect
-        self.hint(tap=tap, hold=hold, confirm="1", left="user-trash-symbolic" if forget else "", right="edit-undo-symbolic" if undo else "")
+        self.hint(tap=tap, navigate="1", left="user-trash-symbolic" if forget else "", right="edit-undo-symbolic" if undo else "")
 
     def gesture(self, gesture):
         if gesture == "back":
@@ -217,9 +216,9 @@ class Headphones(App):
         if gesture in ("drag-up", "drag-down") and self.rows:
             step = -1 if gesture == "drag-up" else 1
             self.highlight(0 if self.at is None else min(max(self.at + step, 0), len(self.rows) - 1))
-        elif gesture == "tap" and self.at is not None and not (self.rows[self.at][1] and value(self.rows[self.at][1], "Connected", False)):
-            self.act(self.at)
-        elif gesture == "hold" and self.at is not None and self.rows[self.at][0] != "add" and value(self.rows[self.at][1], "Connected", False):
+        elif gesture == "navigate" and self.at is None and self.rows:
+            self.highlight(0)
+        elif gesture == "tap" and self.at is not None:
             self.act(self.at)
         elif gesture == "left" and self.at is not None and not self.search and self.rows[self.at][0] != "add":
             self.forget(self.rows[self.at][0])

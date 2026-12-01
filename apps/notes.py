@@ -61,7 +61,7 @@ class Notes(App):
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, activate_on_single_click=True)
         self.list.connect("row-activated", lambda _, row: self.open(self.notes[row.get_index()]))
         self.list.set_header_func(self.header)
-        self.empty = Gtk.Label(label="No notes yet\nHold the Pad for a new one", justify=Gtk.Justification.CENTER, css_classes=["empty"])
+        self.empty = Gtk.Label(label="No notes yet", justify=Gtk.Justification.CENTER, css_classes=["empty"])
         self.undo = Gtk.Button(css_classes=["undo"], visible=False)
         self.undo.connect("clicked", lambda _: self.restore())
         self.scroll = Gtk.ScrolledWindow(child=self.list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -92,7 +92,11 @@ class Notes(App):
     def load(self, keep=None):
         self.list.remove_all()
         self.notes = sorted((Note(p) for p in NOTES.glob("*.md")), key=lambda n: n.when, reverse=True)
+        self.notes.insert(0, None)
         for note in self.notes:
+            if note is None:
+                self.list.append(Gtk.Label(label="+ New note", xalign=0, css_classes=["name"]))
+                continue
             section, stamp = ago(note.when)
             top = Gtk.Box()
             top.append(Gtk.Label(label=note.title, xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END, css_classes=["name"]))
@@ -102,16 +106,21 @@ class Notes(App):
             if note.preview:
                 row.append(Gtk.Label(label=note.preview, xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["preview"]))
             self.list.append(row)
-        self.empty.set_visible(not self.notes)
-        paths = [n.path for n in self.notes]
+        self.empty.set_visible(len(self.notes) == 1)
+        paths = [n and n.path for n in self.notes]
         self.at = None
         if keep in paths:
             self.highlight(paths.index(keep))
         self.hints()
 
     def header(self, row, before):
-        section = ago(self.notes[row.get_index()].when)[0]
-        if before is None or ago(self.notes[before.get_index()].when)[0] != section:
+        note = self.notes[row.get_index()]
+        previous = before and self.notes[before.get_index()]
+        if note is None:
+            row.set_header(None)
+            return
+        section = ago(note.when)[0]
+        if previous is None or ago(previous.when)[0] != section:
             row.set_header(Gtk.Label(label=section.upper(), xalign=0, css_classes=["section"]))
         else:
             row.set_header(None)
@@ -134,8 +143,9 @@ class Notes(App):
     def hints(self):
         if self.pages.get_visible_child_name() == "edit":
             return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic")
-        picked = self.at is not None
-        self.hint(hold="document-new-symbolic", tap="go-next-symbolic" if picked else "", left="user-trash-symbolic" if picked else "", right="edit-undo-symbolic" if self.deleted else "")
+        picked = self.at is not None and self.notes[self.at] is not None
+        new = self.at == 0
+        self.hint(navigate="1", tap="document-new-symbolic" if new else "go-next-symbolic" if picked else "", left="user-trash-symbolic" if picked else "", right="edit-undo-symbolic" if self.deleted else "")
 
     def gesture(self, gesture):
         if self.pages.get_visible_child_name() == "edit":
@@ -148,11 +158,11 @@ class Notes(App):
         elif gesture in ("drag-up", "drag-down") and self.notes:
             step = -1 if gesture == "drag-up" else 1
             self.highlight(0 if self.at is None else min(max(self.at + step, 0), len(self.notes) - 1))
+        elif gesture == "navigate" and self.at is None:
+            self.highlight(0)
         elif gesture == "tap" and self.at is not None:
             self.open(self.notes[self.at])
-        elif gesture == "hold":
-            self.open(None)
-        elif gesture == "left" and self.at is not None:
+        elif gesture == "left" and self.at is not None and self.notes[self.at] is not None:
             self.delete(self.notes[self.at])
         elif gesture == "right" and self.deleted:
             self.restore()
@@ -241,7 +251,7 @@ class Notes(App):
         if not active and self.pages.get_visible_child_name() == "edit":
             self.keyboard(False)
         if active and self.pages.get_visible_child_name() == "list":
-            self.load(keep=self.notes[self.at].path if self.at is not None and self.at < len(self.notes) else None)
+            self.load(keep=self.notes[self.at] and self.notes[self.at].path if self.at is not None and self.at < len(self.notes) else None)
 
 
 Notes().run(sys.argv)

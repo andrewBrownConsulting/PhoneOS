@@ -70,7 +70,7 @@ class Wifi(App):
         top.append(self.switch)
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, activate_on_single_click=True)
         self.list.connect("row-activated", lambda _, row: self.pick(row.get_index()))
-        self.off = Gtk.Label(label="Wi-Fi is off\nHold the Pad to turn it on", justify=Gtk.Justification.CENTER, css_classes=["off"])
+        self.off = Gtk.Label(label="Wi-Fi is off\nSwipe down on the Pad to turn it on", justify=Gtk.Justification.CENTER, css_classes=["off"])
         self.undo = Gtk.Button(css_classes=["undo"], visible=False)
         self.undo.connect("clicked", lambda _: self.keep())
         self.scroll = Gtk.ScrolledWindow(child=self.list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -199,7 +199,7 @@ class Wifi(App):
         row = self.rows[self.at] if self.at is not None else None
         tap = row and ("go-next-symbolic" if row[2] else "network-wireless-symbolic")
         forget = row and row[0] in self.saved() and not row[2]
-        self.hint(hold="network-wireless-disabled-symbolic" if on else "network-wireless-symbolic", tap=tap or "", left="user-trash-symbolic" if forget else "", right="edit-undo-symbolic" if self.forgetting else "")
+        self.hint(navigate="1", down="network-wireless-disabled-symbolic" if on else "network-wireless-symbolic", tap=tap or "", left="user-trash-symbolic" if forget else "", right="edit-undo-symbolic" if self.forgetting else "")
 
     def gesture(self, gesture):
         page = self.pages.get_visible_child_name()
@@ -219,8 +219,10 @@ class Wifi(App):
             self.highlight(0 if self.at is None else min(max(self.at + step, 0), len(self.rows) - 1))
         elif gesture == "tap" and self.at is not None:
             self.pick(self.at)
-        elif gesture == "hold":
+        elif gesture == "down":
             self.radio(not self.nm.wireless_get_enabled())
+        elif gesture == "navigate" and self.at is None and self.rows:
+            self.highlight(0)
         elif gesture == "left" and self.at is not None:
             self.forget(self.rows[self.at][0])
         elif gesture == "right" and self.forgetting:

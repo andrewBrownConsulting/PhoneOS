@@ -122,6 +122,9 @@ class Pad:
         for key in HINTS:
             value = self.state.get(key, "")
             self.hints[key].set_from_icon_name(value or None)
+            if key == "hold" and not value and self.state.get("navigate"):
+                value = "view-list-bullet-symbolic"
+                self.hints[key].set_from_icon_name(value)
             holder = self.holdring if key == "hold" else self.hints[key]
             holder.set_opacity(1 if value else 0)
             holder.set_visible(bool(value) or key != "tap")
@@ -145,7 +148,11 @@ class Pad:
 
     def held(self):
         self.timer, self.mode, self.inside = 0, "hold", True
-        if self.state.get("confirm"):
+        if self.state.get("navigate"):
+            self.mode, self.origin = "navigate", [0.0, 0.0]
+            self.pad.add_css_class("glide")
+            self.send("navigate")
+        elif self.state.get("confirm"):
             self.mode, self.confirm_at = "confirm", time.monotonic()
             self.filler = self.win.add_tick_callback(lambda *_: self.fill())
         else:
@@ -194,7 +201,12 @@ class Pad:
             self.timer = 0
 
     def update(self, gesture, dx, dy):
-        if self.mode == "confirm":
+        if self.mode == "navigate":
+            x, y = self.x + dx, self.y + dy
+            self.inside = 0 <= x < self.win.get_width() and 0 <= y < self.win.get_height()
+            if self.inside:
+                self.travel(dx, dy)
+        elif self.mode == "confirm":
             x, y = self.x + dx, self.y + dy
             if not (0 <= x < self.win.get_width() and 0 <= y < self.win.get_height()):
                 self.mode = "cancelled"
@@ -229,7 +241,10 @@ class Pad:
 
     def end(self, gesture, dx, dy):
         self.stop_timer()
-        if self.mode in ("confirm", "cancelled"):
+        if self.mode == "navigate":
+            self.pad.remove_css_class("glide")
+            self.send("navigate-end" if self.inside else "navigate-cancel")
+        elif self.mode in ("confirm", "cancelled"):
             self.unfill()
         elif self.mode == "home":
             if dy < -MOVE:
