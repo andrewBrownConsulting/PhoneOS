@@ -1,5 +1,4 @@
 import mmap
-import os
 import selectors
 import sys
 import threading
@@ -8,15 +7,13 @@ from pathlib import Path
 
 import gi
 
-gi.require_version("Gtk", "4.0")
 gi.require_version("Gst", "1.0")
 import libcamera as lc
 import numpy as np
+from phoneos import U, App, log, open_app
 from gi.repository import GLib, Gst, Gtk
 
-U = 2.7
 BLACK = 16
-HOLD_MS = 400
 PREVIEW = "appsrc name=src is-live=true do-timestamp=true format=time ! glupload ! glcolorconvert ! glshader name=shader ! glvideoflip method=upper-right-diagonal ! gtk4paintablesink name=sink"
 PHOTO = "appsrc name=src caps=video/x-bayer,format=rggb,width={w},height={h},framerate=0/1 ! bayer2rgb ! videoflip method=counterclockwise ! videoconvert ! jpegenc quality=92 ! filesink location={f}"
 VIDEO = "appsrc name=src is-live=true do-timestamp=true format=time caps=video/x-raw,format=RGB,{caps},framerate=30/1 ! glupload ! glcolorconvert ! glshader name=shader ! glvideoflip method=counterclockwise ! gldownload ! videoconvert ! x264enc speed-preset=superfast tune=zerolatency pass=qual quantizer=23 ! h264parse ! matroskamux name=m ! filesink location={f} pulsesrc ! audioconvert ! opusenc ! m."
@@ -30,22 +27,7 @@ void main() {
   gl_FragColor = vec4(pow(clamp(c, 0.0, 1.0), vec3(0.4545)), 1.0);
 }
 """
-CSS = f"""
-window {{ background: #0f0f14; }}
-.view {{ border-radius: {4 * U}px; margin: {48 * U}px {8 * U}px 0; }}
-.pad {{ background: #16161e; border: 1px solid #23232e; border-radius: {32 * U}px; margin: {8 * U}px; }}
-.pad.rec {{ background: #2a1216; border-color: #ef4444; }}
-.dot {{ background: #34344a; border-radius: 999px; min-width: {10 * U}px; min-height: {10 * U}px; }}
-.ring {{ border: {U}px solid #23232e; border-radius: 999px; padding: {12 * U}px; }}
-.rec .dot {{ background: #ef4444; min-width: {16 * U}px; min-height: {16 * U}px; }}
-.rec .ring {{ border-color: transparent; }}
-.label {{ color: #ffffff; font-size: {28 * U}px; font-weight: 700; font-feature-settings: "tnum"; }}
-"""
-
-
-def since_exec():
-    started = int(Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
-    return (float(Path("/proc/uptime").read_text().split()[0]) - started) * 1000
+CSS = f".view {{ border-radius: {4 * U}px; margin: {8 * U}px; }}"
 
 
 def stamp(folder, ext):
@@ -70,13 +52,14 @@ def run_once(desc, data, **caps):
     return msg and msg.type == Gst.MessageType.EOS
 
 
-class Camera(threading.Thread):
-    def __init__(self, app):
+class Sensor(threading.Thread):
+    def __init__(self, app, gains, previous):
         super().__init__(daemon=True)
-        self.app, self.photo_at, self.rows, self.gains = app, None, 0, np.array([2.0, 1.0, 2.0])
-        cm = lc.CameraManager.singleton()
-        self.cm = cm
-        self.cam = next(c for c in cm.cameras if c.properties[lc.properties.Location] == lc.properties.LocationEnum.Front)
+        self.app, self.photo_at, self.rows, self.gains, self.done, self.previous = app, None, 0, gains, False, previous
+
+    def open(self):
+        self.cm = lc.CameraManager.singleton()
+        self.cam = next(c for c in self.cm.cameras if c.properties[lc.properties.Location] == lc.properties.LocationEnum.Front)
         self.cam.acquire()
         cfg = self.cam.generate_configuration([lc.StreamRole.Raw, lc.StreamRole.Viewfinder])
         cfg.at(1).size = lc.Size(320, 240)
@@ -99,21 +82,31 @@ class Camera(threading.Thread):
         self.alloc = alloc
 
     def run(self):
+        if self.previous:
+            self.previous.join()
+        try:
+            self.open()
+        except Exception as e:
+            return GLib.idle_add(self.app.say, f"Camera failed: {e}")
         try:
             self.cam.start()
             for req in self.requests:
                 self.cam.queue_request(req)
             sel = selectors.DefaultSelector()
             sel.register(self.cm.event_fd, selectors.EVENT_READ)
-            while True:
-                sel.select()
+            while not self.done:
+                sel.select(0.1)
                 for req in self.cm.get_ready_requests():
-                    if req.status == lc.Request.Status.Complete:
+                    if req.status == lc.Request.Status.Complete and not self.done:
                         self.frame(self.frames[req.cookie])
                     req.reuse()
                     self.cam.queue_request(req)
+            self.cam.stop()
+            self.cm.get_ready_requests()
         except Exception as e:
             GLib.idle_add(self.app.say, f"Camera failed: {e}")
+        self.cam.release()
+        log("camera released")
 
     def frame(self, raw):
         if not self.rows:
@@ -143,50 +136,48 @@ class Camera(threading.Thread):
         GLib.idle_add(self.app.saved, ok, (time.monotonic() - tapped) * 1000)
 
 
-class App(Gtk.Application):
-    def do_activate(self):
-        css = Gtk.CssProvider()
-        css.load_from_string(CSS)
-        self.frames, self.first, self.rec, self.hold, self.moved, self.caps = 0, True, None, 0, False, None
-        try:
-            self.camera = Camera(self)
-        except Exception as e:
-            self.camera = None
-            self.error = f"Camera failed: {e}"
+class Camera(App):
+    name = "Camera"
+    css = CSS
+
+    def build(self):
+        self.frames, self.first, self.rec, self.camera, self.camera_was, self.caps = 0, False, None, None, None, None
+        self.gains = np.array([2.0, 1.0, 2.0])
         self.preview = self.pipeline(PREVIEW)
         self.src = self.preview.get_by_name("src")
         paintable = self.preview.get_by_name("sink").props.paintable
         paintable.connect("invalidate-contents", self.painted)
-        self.view = Gtk.Picture(paintable=paintable, content_fit=Gtk.ContentFit.CONTAIN, overflow=Gtk.Overflow.HIDDEN)
+        self.view = Gtk.Picture(paintable=paintable, content_fit=Gtk.ContentFit.CONTAIN, overflow=Gtk.Overflow.HIDDEN, vexpand=True)
         self.view.add_css_class("view")
-        self.view.set_size_request(-1, 512 * U)
-        ring = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["ring"])
-        ring.append(Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["dot"]))
-        self.label = Gtk.Label(css_classes=["label"], visible=False)
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4 * U, valign=Gtk.Align.CENTER)
-        inner.append(ring)
-        inner.append(self.label)
-        self.pad = Gtk.Box(vexpand=True, css_classes=["pad"])
-        inner.set_hexpand(True)
-        self.pad.append(inner)
-        drag = Gtk.GestureDrag()
-        drag.connect("drag-begin", self.begin)
-        drag.connect("drag-update", self.update)
-        drag.connect("drag-end", self.end)
-        self.pad.add_controller(drag)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        box.append(self.view)
-        box.append(self.pad)
-        win = Gtk.ApplicationWindow(application=self, child=box)
-        Gtk.StyleContext.add_provider_for_display(win.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        win.fullscreen()
-        win.present()
         self.preview.set_state(Gst.State.PLAYING)
-        if self.camera:
-            self.camera.start()
-        else:
-            self.say(self.error)
+        self.say("")
         GLib.timeout_add_seconds(5, self.report)
+        return self.view
+
+    def shown(self, active):
+        if active and not self.camera:
+            self.first = True
+            log("camera starting")
+            self.camera = Sensor(self, self.gains, self.camera_was)
+            self.camera.start()
+        elif not active and self.camera:
+            if self.rec:
+                self.stop(True)
+            self.camera.done = True
+            self.camera_was, self.camera = self.camera, None
+
+    def gesture(self, gesture):
+        if gesture == "tap":
+            self.photo()
+        elif gesture == "hold":
+            self.record()
+        elif gesture in ("hold-in", "hold-out") and self.rec:
+            self.inside = gesture == "hold-in"
+            self.tick()
+        elif gesture in ("hold-end", "hold-cancel") and self.rec:
+            self.stop(gesture == "hold-end")
+        elif gesture == "back":
+            open_app("org.phoneos.Home")
 
     def pipeline(self, desc):
         pipe = Gst.parse_launch(desc)
@@ -209,16 +200,19 @@ class App(Gtk.Application):
         self.frames += 1
         if self.first:
             self.first = False
-            print(f"first frame {since_exec():.0f} ms after exec", flush=True)
+            log("first frame")
 
     def report(self):
-        print(f"preview {self.frames / 5:.1f} fps", flush=True)
+        if self.frames:
+            log(f"preview {self.frames / 5:.1f} fps")
         self.frames = 0
         return True
 
     def say(self, text, ms=0):
-        self.label.set_label(text)
-        self.label.set_visible(bool(text))
+        if self.rec:
+            self.hint(**{"class": "rec", "label": text, "edges": "0"})
+        else:
+            self.hint(label=text, tap="" if text else "Photo", hold="" if text else "Video", edges="0")
         if ms:
             GLib.timeout_add(ms, self.clear)
 
@@ -226,26 +220,6 @@ class App(Gtk.Application):
         if not self.rec:
             self.say("")
         return False
-
-    def begin(self, g, x, y):
-        self.moved = False
-        self.hold = GLib.timeout_add(HOLD_MS, self.record)
-
-    def update(self, g, dx, dy):
-        if self.rec:
-            _, x, y = g.get_start_point()
-            self.inside = self.pad.contains(x + dx, y + dy)
-            self.tick()
-        elif dx * dx + dy * dy > (12 * U) ** 2 and not self.moved:
-            self.moved = True
-            GLib.source_remove(self.hold)
-
-    def end(self, g, dx, dy):
-        if self.rec:
-            self.stop(self.inside)
-        elif not self.moved:
-            GLib.source_remove(self.hold)
-            self.photo()
 
     def photo(self):
         if not self.camera:
@@ -255,17 +229,15 @@ class App(Gtk.Application):
         GLib.timeout_add(120, lambda: self.view.set_opacity(1))
 
     def record(self):
-        if not self.camera:
-            return False
+        if not self.camera or not self.caps:
+            return
         self.path = stamp("Videos", "mkv")
         self.part = self.path.with_suffix(".mkv.part")
         rec = self.pipeline(VIDEO.format(caps=self.caps, f=self.part))
         rec.set_state(Gst.State.PLAYING)
         self.rec, self.inside, self.started = rec, True, time.monotonic()
-        self.pad.add_css_class("rec")
         self.timer = GLib.timeout_add(250, self.tick)
         self.tick()
-        return False
 
     def tick(self):
         s = int(time.monotonic() - self.started)
@@ -275,7 +247,6 @@ class App(Gtk.Application):
     def stop(self, keep):
         rec, self.rec = self.rec, None
         GLib.source_remove(self.timer)
-        self.pad.remove_css_class("rec")
         threading.Thread(target=self.finish, args=(rec, keep, self.part, self.path)).start()
         self.say("Saving" if keep else "Cancelled", 0 if keep else 1500)
 
@@ -290,13 +261,13 @@ class App(Gtk.Application):
             part.rename(path)
         else:
             part.unlink(missing_ok=True)
-        print(f"video {'saved' if keep else 'discarded'} {(time.monotonic() - released) * 1000:.0f} ms after release", flush=True)
+        log(f"video {'saved' if keep else 'discarded'} {(time.monotonic() - released) * 1000:.0f} ms after release")
         GLib.idle_add(self.say, "Video saved" if keep else "Cancelled", 1500)
 
     def saved(self, ok, ms):
-        print(f"photo {'saved' if ok else 'failed'} {ms:.0f} ms after tap", flush=True)
+        log(f"photo {'saved' if ok else 'failed'} {ms:.0f} ms after tap")
         self.say("Saved" if ok else "Photo failed", 1500)
 
 
 Gst.init(None)
-App().run(sys.argv)
+Camera().run(sys.argv)

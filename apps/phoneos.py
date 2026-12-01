@@ -1,0 +1,96 @@
+import os
+import subprocess
+import sys
+import time
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Gtk
+
+SCREEN = Gdk.Display.get_default().get_monitors()[0].get_geometry()
+U = SCREEN.width / 400
+HERE = os.path.dirname(os.path.abspath(__file__))
+CSS = 'window { background: #0f0f14; color: #ffffff; font-family: "Droid Sans"; }\n'
+
+
+def log(event):
+    print(f"{time.monotonic():.3f} {os.path.basename(sys.argv[0])} {event}", flush=True)
+
+
+def style(css):
+    provider = Gtk.CssProvider()
+    provider.load_from_string(CSS + css)
+    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+
+def sway(command):
+    return subprocess.run(["swaymsg", command], capture_output=True).returncode == 0
+
+
+def open_app(app_id):
+    if not sway(f'[app_id="{app_id}"] focus'):
+        name = app_id.split(".")[-1].lower()
+        sway(f"workspace {name}; exec python3 {HERE}/{name}.py")
+
+
+def band(child, edge, height):
+    gi.require_version("Gtk4LayerShell", "1.0")
+    from gi.repository import Gtk4LayerShell as Layer
+
+    os.environ.pop("LD_PRELOAD", None)
+    win = Gtk.Window(child=child, default_height=height)
+    Layer.init_for_window(win)
+    for side in (edge, "left", "right"):
+        Layer.set_anchor(win, getattr(Layer.Edge, side.upper()), True)
+    Layer.auto_exclusive_zone_enable(win)
+    win.present()
+    return win
+
+
+class App(Gtk.Application):
+    name = ""
+    css = ""
+
+    def __init__(self):
+        super().__init__(application_id=f"org.phoneos.{self.name}")
+        pad = Gio.SimpleAction(name="pad", parameter_type=GLib.VariantType("s"))
+        pad.connect("activate", lambda _, gesture: self.received(gesture.get_string()))
+        self.add_action(pad)
+        self.state = Gio.SimpleAction.new_stateful("pad-state", None, GLib.Variant("a{ss}", {}))
+        self.add_action(self.state)
+        self.win = None
+
+    def hint(self, **hints):
+        self.state.set_state(GLib.Variant("a{ss}", hints))
+
+    def received(self, gesture):
+        log(f"pad {gesture}")
+        self.gesture(gesture)
+
+    def do_activate(self):
+        if self.win:
+            return self.win.present()
+        style(self.css)
+        self.win = Gtk.ApplicationWindow(application=self, title=self.name, child=self.build())
+        self.win.connect("notify::is-active", lambda w, _: self.focused(w.is_active()))
+        self.win.present()
+
+    def focused(self, active):
+        if active:
+            self.paint_id = self.win.get_frame_clock().connect("after-paint", self.paint)
+        self.shown(active)
+
+    def paint(self, clock):
+        clock.disconnect(self.paint_id)
+        log("shown")
+
+    def build(self):
+        return Gtk.Box()
+
+    def gesture(self, gesture):
+        pass
+
+    def shown(self, active):
+        pass

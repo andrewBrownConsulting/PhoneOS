@@ -2,4 +2,4 @@
 . /etc/profile
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 mkdir -p "$HOME/.local/state"
-exec cage -s -- python3 /usr/local/share/phoneos-v2/camera.py >"$HOME/.local/state/phoneos-v2.log" 2>&1
+exec sway -c /usr/local/share/phoneos-v2/sway.config >"$HOME/.local/state/phoneos-v2.log" 2>&1
