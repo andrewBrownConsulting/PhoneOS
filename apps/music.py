@@ -18,6 +18,7 @@ SESSION = Path.home() / ".config/PhoneOS/home-music"
 COVERS = Path.home() / ".cache/phoneos/music/covers"
 COOKIE = "hm_session"
 LISTS = ("menu", "playlists", "songs")
+FLICK = 1.5
 CSS = f"""
 .crumb {{ color: #66667a; font-size: {12 * U}px; margin: {16 * U}px {24 * U}px 0; }}
 .heading {{ font-size: {32 * U}px; font-weight: 700; margin: {4 * U}px {24 * U}px {12 * U}px; }}
@@ -565,7 +566,7 @@ class Music(App):
         skips = {"left": "media-skip-forward-symbolic", "right": "media-skip-backward-symbolic"} if queued else {}
         if page in ("now", "lyrics"):
             tap = "media-playback-pause-symbolic" if self.playing else "media-playback-start-symbolic"
-            return self.hint(tap=tap, hold="audio-x-generic-symbolic" if page == "lyrics" else "format-justify-left-symbolic", slide="slow", **skips)
+            return self.hint(tap=tap, hold="audio-x-generic-symbolic" if page == "lyrics" else "format-justify-left-symbolic", slide="1", **skips)
         if page == "signin":
             return self.hint(tap="input-keyboard-symbolic")
         picked = self.at.get(page) is not None
@@ -608,6 +609,9 @@ class Music(App):
             self.scrub_from = self.landed()
         self.scrub = min(max(self.scrub_from + float(parts[1]) * length, 0), length)
         if parts[0] == "slide-end":
+            fraction, speed, self.scrub = float(parts[1]), float(parts[2]), None if abs(float(parts[2])) > FLICK else self.scrub
+            if self.scrub is None:
+                return self.skip(1 if fraction < 0 else -1)
             self.seek(self.scrub)
             self.scrub = None
         self.tick()
