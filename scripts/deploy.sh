@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 SSH=${SSH:-$HOME/LocalStorage/PhoneOS/scripts/ssh.sh}
 SUDO='echo 147147 | sudo -S -p ""'
 tar -c apps/*.py session | "$SSH" "rm -rf /tmp/v2 && mkdir /tmp/v2 && tar -x -C /tmp/v2 && $SUDO sh -c '
-apk add -q sway grim adwaita-icon-theme gtk4-layer-shell networkmanager libcamera-ipa py3-libcamera py3-numpy py3-gobject3 gtk4.0 gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-plugins-rs-gtk4 &&
+apk add -q sway grim adwaita-icon-theme gtk4-layer-shell networkmanager libcamera-ipa py3-libcamera py3-numpy py3-gobject3 gtk4.0 gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-plugins-rs-gtk4 gst-libav libglycin &&
+mkdir -p /home/user/.cache/phoneos/gallery && chown -R user /home/user/.cache/phoneos &&
 rm -rf /usr/local/share/phoneos-v2 && install -Dm644 -t /usr/local/share/phoneos-v2 /tmp/v2/apps/*.py /tmp/v2/session/sway.config &&
 install -Dm755 /tmp/v2/session/phoneos-v2-session /usr/local/bin/phoneos-v2-session &&
 install -Dm755 /tmp/v2/session/phoneos-v2.initd /etc/init.d/phoneos-v2 &&
