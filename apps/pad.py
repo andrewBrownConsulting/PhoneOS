@@ -41,10 +41,10 @@ class Pad:
         self.dot = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["dot"])
         ring.append(self.dot)
         ring.append(self.hints["tap"])
-        self.held = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["held"])
-        self.held.append(self.hints["hold"])
+        self.holdring = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["held"])
+        self.holdring.append(self.hints["hold"])
         middle = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        for widget in (ring, self.label, self.held):
+        for widget in (ring, self.label, self.holdring):
             middle.append(widget)
         row = Gtk.CenterBox(start_widget=self.hints["left"], center_widget=middle, end_widget=self.hints["right"])
         self.pad = Gtk.CenterBox(orientation=Gtk.Orientation.VERTICAL, css_classes=["pad"])
@@ -116,7 +116,7 @@ class Pad:
         for key in HINTS:
             value = self.state.get(key, "")
             self.hints[key].set_from_icon_name(value or None)
-            holder = self.held if key == "hold" else self.hints[key]
+            holder = self.holdring if key == "hold" else self.hints[key]
             holder.set_opacity(1 if value else 0)
             holder.set_visible(bool(value) or key != "tap")
         self.dot.set_visible(not self.state.get("tap"))

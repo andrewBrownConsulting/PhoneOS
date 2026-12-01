@@ -58,6 +58,11 @@ def backlight(level=None):
         log(f"backlight failed: {e}")
 
 
+def largest(cam):
+    raw = cam.generate_configuration([lc.StreamRole.Raw]).at(0)
+    return max(size.width for size in raw.formats.sizes(raw.pixel_format))
+
+
 def lut(gain, top):
     v = np.clip((np.arange(top + 1) - BLACK * (top + 1) // 256) * gain / (top + 1 - BLACK * (top + 1) // 256), 0, 1)
     return (v ** (1 / 2.2) * 255).astype(np.uint8)
@@ -82,7 +87,7 @@ class Sensor(threading.Thread):
 
     def open(self):
         self.cm = lc.CameraManager.singleton()
-        self.cam = next(c for c in self.cm.cameras if c.properties[lc.properties.Location] == self.facing)
+        self.cam = max((c for c in self.cm.cameras if c.properties[lc.properties.Location] == self.facing), key=largest)
         self.quad = self.cam.properties[lc.properties.Model] in QUAD
         self.cam.acquire()
         cfg = self.cam.generate_configuration([lc.StreamRole.Raw, lc.StreamRole.Viewfinder])
