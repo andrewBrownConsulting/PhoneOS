@@ -566,7 +566,7 @@ class Music(App):
         skips = {"left": "media-skip-backward-symbolic", "right": "media-skip-forward-symbolic"} if queued else {}
         if page in ("now", "lyrics"):
             tap = "media-playback-pause-symbolic" if self.playing else "media-playback-start-symbolic"
-            return self.hint(tap=tap, hold="audio-x-generic-symbolic" if page == "lyrics" else "format-justify-left-symbolic", slide="1", **skips)
+            return self.hint(tap=tap, down="audio-x-generic-symbolic" if page == "lyrics" else "format-justify-left-symbolic", slide="1", **skips)
         if page == "signin":
             return self.hint(tap="input-keyboard-symbolic")
         picked = self.at.get(page) is not None
@@ -584,7 +584,7 @@ class Music(App):
         if page in ("now", "lyrics"):
             if gesture == "tap":
                 self.toggle()
-            elif gesture == "hold":
+            elif gesture == "down":
                 self.show_page("now" if page == "lyrics" else "lyrics")
             elif gesture.startswith("slide"):
                 self.slide(gesture)
