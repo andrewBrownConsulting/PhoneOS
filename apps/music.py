@@ -19,6 +19,7 @@ COVERS = Path.home() / ".cache/phoneos/music/covers"
 COOKIE = "hm_session"
 LISTS = ("menu", "playlists", "songs")
 FLICK = 1.5
+GLIDE_S = 0.35
 CSS = f"""
 .crumb {{ color: #66667a; font-size: {12 * U}px; margin: {16 * U}px {24 * U}px 0; }}
 .heading {{ font-size: {32 * U}px; font-weight: 700; margin: {4 * U}px {24 * U}px {12 * U}px; }}
@@ -41,13 +42,13 @@ list > row.highlight {{ background: #3b82f6; }}
 .artist {{ color: #b4b4c4; font-size: {20 * U}px; margin: 0 {24 * U}px {12 * U}px; }}
 progressbar {{ margin: 0 {24 * U}px; }}
 progressbar trough {{ background: #2a2a38; border-radius: 999px; min-height: {4 * U}px; border: none; }}
-progressbar progress {{ background: #ffffff; border-radius: 999px; min-height: {4 * U}px; border: none; }}
+progressbar progress {{ background: #ffffff; border-radius: 999px; min-height: {4 * U}px; min-width: 0; border: none; }}
 .mini progressbar {{ margin: {6 * U}px 0 0; }}
 .times {{ color: #9a9aa8; font-size: {12 * U}px; font-feature-settings: "tnum"; margin: {8 * U}px {24 * U}px; }}
 .lyrics-page {{ background: #5b2a86; }}
 .lyrics-page .times, .lyrics-page .mini-sub {{ color: rgba(255,255,255,0.72); }}
 .lyrics-head {{ margin: {12 * U}px {24 * U}px; }}
-.line {{ font-size: {28 * U}px; font-weight: 700; margin: {8 * U}px {24 * U}px; color: rgba(20,8,32,0.72); }}
+.line {{ font-size: {28 * U}px; font-weight: 700; margin: {8 * U}px {24 * U}px; color: rgba(20,8,32,0.72); transition: color 300ms ease-out; }}
 .line.past {{ color: rgba(255,255,255,0.56); }}
 .line.now, .line.plain {{ color: #ffffff; }}
 entry {{ background: #1c1c26; color: #ffffff; border: none; border-radius: {12 * U}px; min-height: {48 * U}px; padding: 0 {12 * U}px; margin: {6 * U}px {24 * U}px; font-size: {18 * U}px; caret-color: #3b82f6; }}
@@ -474,9 +475,22 @@ class Music(App):
 
     def center_line(self, widget):
         ok, bounds = widget.compute_bounds(self.ly_box)
-        if ok:
-            adj = self.ly_scroll.get_vadjustment()
-            adj.set_value(max(bounds.get_y() - adj.get_page_size() / 3, 0))
+        if not ok:
+            return False
+        adj = self.ly_scroll.get_vadjustment()
+        self.glide = (adj.get_value(), max(bounds.get_y() - adj.get_page_size() / 3, 0), GLib.get_monotonic_time())
+        if not getattr(self, "gliding", 0):
+            self.gliding = self.ly_scroll.add_tick_callback(self.scroll_step)
+        return False
+
+    def scroll_step(self, *_):
+        start, end, since = self.glide
+        f = min((GLib.get_monotonic_time() - since) / (GLIDE_S * 1_000_000), 1)
+        self.ly_scroll.get_vadjustment().set_value(start + (end - start) * (1 - (1 - f) ** 3))
+        if f < 1:
+            return True
+        self.gliding = 0
+        return False
 
     def toggle(self):
         if not self.current():
@@ -608,6 +622,9 @@ class Music(App):
         if self.scrub is None:
             self.scrub_from = self.landed()
         self.scrub = min(max(self.scrub_from + float(parts[1]) * length, 0), length)
+        starts = [start / 1000 for start, _ in self.lines if start is not None]
+        if self.pages.get_visible_child_name() == "lyrics" and starts:
+            self.scrub = min(starts, key=lambda t: abs(t - self.scrub))
         if parts[0] == "slide-end":
             fraction, speed, self.scrub = float(parts[1]), float(parts[2]), None if abs(float(parts[2])) > FLICK else self.scrub
             if self.scrub is None:
