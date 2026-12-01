@@ -1,4 +1,6 @@
+import faulthandler
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -9,6 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk
 
+faulthandler.register(signal.SIGUSR1, all_threads=True)
 SCREEN = Gdk.Display.get_default().get_monitors()[0].get_geometry()
 U = SCREEN.width / 400
 Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons"))
