@@ -1,0 +1,358 @@
+import sys
+
+import gi
+
+gi.require_version("NM", "1.0")
+from phoneos import U, App, log, open_app
+from gi.repository import GLib, Gtk, NM, Pango
+
+UNDO_S = 6
+SAE = 0x400
+FAILED = {NM.DeviceStateReason.NO_SECRETS, NM.DeviceStateReason.SUPPLICANT_DISCONNECT, NM.DeviceStateReason.SUPPLICANT_TIMEOUT, NM.DeviceStateReason.SUPPLICANT_FAILED}
+CSS = f"""
+.heading {{ font-size: {32 * U}px; font-weight: 700; }}
+.top {{ margin: {16 * U}px {24 * U}px {12 * U}px; }}
+switch {{ background: #2a2a38; border: none; border-radius: 999px; min-height: {32 * U}px; }}
+switch:checked {{ background: #22c55e; }}
+switch slider {{ background: #ffffff; border-radius: 999px; min-width: {24 * U}px; min-height: {24 * U}px; margin: {4 * U}px; box-shadow: none; border: none; }}
+list {{ background: none; margin: 0 {24 * U}px; }}
+list > row {{ background: #1c1c26; border-radius: {16 * U}px; padding: 0 {16 * U}px; min-height: {64 * U}px; margin-bottom: {8 * U}px; border: {U}px solid transparent; }}
+list > row.highlight {{ border-color: #3b82f6; background: #22222e; }}
+list > row.current {{ min-height: {80 * U}px; }}
+.ssid {{ color: #ffffff; font-size: {20 * U}px; }}
+.current .ssid {{ font-size: {24 * U}px; font-weight: 700; }}
+.status {{ color: #9a9aa8; font-size: {12 * U}px; }}
+.current .status, .good {{ color: #4ade80; font-size: {16 * U}px; }}
+.bad {{ color: #f87171; }}
+.bars {{ color: #ffffff; -gtk-icon-size: {22 * U}px; }}
+.current .bars {{ color: #4ade80; -gtk-icon-size: {32 * U}px; }}
+.lock {{ color: #9a9aa8; -gtk-icon-size: {14 * U}px; }}
+.off {{ color: #7a7a8c; font-size: {16 * U}px; margin-top: {80 * U}px; }}
+.card {{ background: #1c1c26; border-radius: {16 * U}px; padding: 0 {16 * U}px; margin: {12 * U}px {24 * U}px; }}
+.key, .value {{ font-size: {16 * U}px; min-height: {40 * U}px; }}
+.key {{ color: #9a9aa8; }}
+.undo, .action {{ background: #1c1c26; color: #e8e8ee; border: none; box-shadow: none; border-radius: {16 * U}px; padding: {12 * U}px; margin: {8 * U}px {24 * U}px; font-size: {16 * U}px; font-weight: 400; }}
+.action {{ color: #f87171; }}
+entry {{ background: #1c1c26; color: #ffffff; border: none; border-radius: {12 * U}px; min-height: {48 * U}px; padding: 0 {12 * U}px; margin: {12 * U}px {24 * U}px; font-size: {18 * U}px; caret-color: #3b82f6; }}
+.note {{ color: #9a9aa8; font-size: {14 * U}px; margin: 0 {24 * U}px; }}
+"""
+
+
+def quality(strength):
+    return next((w, i) for limit, w, i in ((75, "Excellent", "excellent"), (50, "Good", "good"), (25, "Fair", "ok"), (0, "Weak", "weak")) if strength >= limit)
+
+
+def bars(strength):
+    return f"network-wireless-signal-{quality(strength)[1]}-symbolic"
+
+
+def ssid_of(ap):
+    raw = ap.get_ssid()
+    return NM.utils_ssid_to_utf8(raw.get_data()) if raw else ""
+
+
+def label(text, *classes, **props):
+    return Gtk.Label(label=text, xalign=0, css_classes=list(classes), **props)
+
+
+class Wifi(App):
+    name = "Wifi"
+    css = CSS
+
+    def build(self):
+        self.nm = NM.Client.new(None)
+        self.dev = next(d for d in self.nm.get_devices() if d.get_device_type() == NM.DeviceType.WIFI)
+        self.rows, self.at, self.joining, self.failed, self.forgetting, self.timer, self.pending = [], None, None, set(), None, 0, 0
+        self.switch = Gtk.Switch(valign=Gtk.Align.CENTER, active=self.nm.wireless_get_enabled())
+        self.switch.connect("state-set", lambda _, on: self.radio(on) or True)
+        top = Gtk.Box(css_classes=["top"])
+        top.append(label("Wi-Fi", "heading", hexpand=True))
+        top.append(self.switch)
+        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, activate_on_single_click=True)
+        self.list.connect("row-activated", lambda _, row: self.pick(row.get_index()))
+        self.off = Gtk.Label(label="Wi-Fi is off\nHold the Pad to turn it on", justify=Gtk.Justification.CENTER, css_classes=["off"])
+        self.undo = Gtk.Button(css_classes=["undo"], visible=False)
+        self.undo.connect("clicked", lambda _: self.keep())
+        self.scroll = Gtk.ScrolledWindow(child=self.list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        browse = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        for widget in (top, self.off, self.scroll, self.undo):
+            browse.append(widget)
+
+        self.title = label("", "heading")
+        self.condition = label("", "good")
+        self.facts = Gtk.Grid(css_classes=["card"], column_homogeneous=True)
+        gone = Gtk.Button(label="Disconnect", css_classes=["action"])
+        gone.connect("clicked", lambda _: self.disconnect())
+        details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["top"])
+        head.append(self.title)
+        head.append(self.condition)
+        for widget in (head, self.facts, gone):
+            details.append(widget)
+
+        self.join_title = label("", "heading", ellipsize=Pango.EllipsizeMode.END)
+        self.password = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text="Password")
+        self.password.connect("activate", lambda _: self.submit())
+        self.note = label("", "note")
+        sheet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        head = Gtk.Box(css_classes=["top"])
+        head.append(self.join_title)
+        for widget in (head, self.password, self.note):
+            sheet.append(widget)
+
+        self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=150)
+        for widget, name in ((browse, "list"), (details, "details"), (sheet, "join")):
+            self.pages.add_named(widget, name)
+        for signal in ("access-point-added", "access-point-removed", "notify::active-access-point", "notify::state"):
+            self.dev.connect(signal, lambda *_: self.later())
+        self.dev.connect("state-changed", self.changed)
+        self.nm.connect("notify::wireless-enabled", lambda *_: self.later())
+        self.nm.connect("connection-added", lambda *_: self.later())
+        self.nm.connect("connection-removed", lambda *_: self.later())
+        self.refresh()
+        return self.pages
+
+    def later(self):
+        if not self.pending:
+            self.pending = GLib.idle_add(self.refresh)
+
+    def saved(self):
+        return {c.get_setting_wireless().get_ssid().get_data().decode(errors="replace"): c for c in self.nm.get_connections() if c.get_setting_wireless() and c.get_setting_wireless().get_ssid()}
+
+    def refresh(self):
+        self.pending = 0
+        on = self.nm.wireless_get_enabled()
+        self.switch.set_state(on)
+        self.switch.set_active(on)
+        self.off.set_visible(not on)
+        self.scroll.set_visible(on)
+        current = self.dev.get_active_access_point()
+        here = ssid_of(current) if current and self.dev.get_state() == NM.DeviceState.ACTIVATED else None
+        best = {}
+        for ap in self.dev.get_access_points() if on else []:
+            ssid = ssid_of(ap)
+            if ssid and ssid != self.forgetting and (ssid not in best or ap.get_strength() > best[ssid].get_strength()):
+                best[ssid] = ap
+        saved = self.saved()
+        others = sorted((ap for s, ap in best.items() if s != here), key=lambda ap: (ssid_of(ap) not in saved, ssid_of(ap).casefold()))
+        picked = self.rows[self.at][0] if self.at is not None and self.at < len(self.rows) else None
+        self.rows = ([(here, best.get(here) or current, True)] if here else []) + [(ssid_of(ap), ap, False) for ap in others]
+        self.list.remove_all()
+        for ssid, ap, live in self.rows:
+            self.list.append(self.row(ssid, ap, live, ssid in saved))
+        names = [r[0] for r in self.rows]
+        self.at = None
+        if picked in names:
+            self.highlight(names.index(picked))
+        if self.pages.get_visible_child_name() == "details":
+            self.show_details()
+        self.hints()
+        return False
+
+    def row(self, ssid, ap, live, saved):
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, valign=Gtk.Align.CENTER)
+        texts.append(label(ssid, "ssid", ellipsize=Pango.EllipsizeMode.END))
+        if live:
+            status, cls = f"Connected · {quality(ap.get_strength())[0]}", "status"
+        elif ssid == self.joining:
+            status, cls = "Joining…", "status"
+        elif ssid in self.failed:
+            status, cls = "Wrong password", "bad"
+        else:
+            status, cls = "Saved" if saved else "", "status"
+        if status:
+            texts.append(label(status, "status", cls))
+        box = Gtk.Box(spacing=int(12 * U))
+        if live:
+            box.append(Gtk.Image(icon_name=bars(ap.get_strength()), css_classes=["bars"]))
+        box.append(texts)
+        if not live and ap.get_rsn_flags() | ap.get_wpa_flags():
+            box.append(Gtk.Image(icon_name="network-wireless-encrypted-symbolic", css_classes=["lock"]))
+        if not live:
+            box.append(Gtk.Image(icon_name=bars(ap.get_strength()), css_classes=["bars"]))
+        row = Gtk.ListBoxRow(child=box)
+        if live:
+            row.add_css_class("current")
+        return row
+
+    def highlight(self, at):
+        if self.at is not None and (old := self.list.get_row_at_index(self.at)):
+            old.remove_css_class("highlight")
+        self.at = at
+        row = self.list.get_row_at_index(at)
+        row.add_css_class("highlight")
+        GLib.idle_add(self.reveal, row)
+        self.hints()
+
+    def reveal(self, row):
+        ok, bounds = row.compute_bounds(self.list)
+        if ok:
+            self.scroll.get_vadjustment().clamp_page(bounds.get_y(), bounds.get_y() + bounds.get_height())
+
+    def hints(self):
+        page = self.pages.get_visible_child_name()
+        if page == "details":
+            return self.hint(hold="network-wireless-offline-symbolic")
+        if page == "join":
+            return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic")
+        on = self.nm.wireless_get_enabled()
+        row = self.rows[self.at] if self.at is not None else None
+        tap = row and ("go-next-symbolic" if row[2] else "network-wireless-symbolic")
+        forget = row and row[0] in self.saved() and not row[2]
+        self.hint(hold="network-wireless-disabled-symbolic" if on else "network-wireless-symbolic", tap=tap or "", left="user-trash-symbolic" if forget else "", right="edit-undo-symbolic" if self.forgetting else "")
+
+    def gesture(self, gesture):
+        page = self.pages.get_visible_child_name()
+        if gesture == "back":
+            if page == "list":
+                return open_app("org.phoneos.Home")
+            return self.leave()
+        if page == "details":
+            if gesture == "hold":
+                self.disconnect()
+        elif page == "join":
+            if gesture in ("tap", "down"):
+                self.password.grab_focus()
+                self.keyboard(True)
+        elif gesture in ("drag-up", "drag-down") and self.rows:
+            step = -1 if gesture == "drag-up" else 1
+            self.highlight(0 if self.at is None else min(max(self.at + step, 0), len(self.rows) - 1))
+        elif gesture == "tap" and self.at is not None:
+            self.pick(self.at)
+        elif gesture == "hold":
+            self.radio(not self.nm.wireless_get_enabled())
+        elif gesture == "left" and self.at is not None:
+            self.forget(self.rows[self.at][0])
+        elif gesture == "right" and self.forgetting:
+            self.keep()
+
+    def radio(self, on):
+        if on == self.nm.wireless_get_enabled():
+            return
+        log(f"wifi {'on' if on else 'off'}")
+        self.nm.dbus_set_property(NM.DBUS_PATH, NM.DBUS_INTERFACE, "WirelessEnabled", GLib.Variant("b", on), -1, None, None)
+
+    def pick(self, at):
+        ssid, ap, live = self.rows[at]
+        if live:
+            self.show_details()
+            return self.go("details")
+        saved = self.saved().get(ssid)
+        if saved and ssid not in self.failed:
+            self.join(ssid, saved, ap)
+        elif ap.get_rsn_flags() | ap.get_wpa_flags():
+            self.ask(ssid, ap)
+        else:
+            self.join(ssid, None, ap)
+
+    def ask(self, ssid, ap):
+        self.asking = ssid, ap
+        self.join_title.set_label(f"Join “{ssid}”")
+        self.note.set_label("Wrong password, try again" if ssid in self.failed else "Return joins")
+        self.password.set_text("")
+        self.go("join")
+        self.password.grab_focus()
+        self.keyboard(True)
+
+    def submit(self):
+        ssid, ap = self.asking
+        conn = NM.SimpleConnection.new()
+        security = NM.SettingWirelessSecurity.new()
+        security.set_property("key-mgmt", "wpa-psk")
+        security.set_property("psk", self.password.get_text())
+        conn.add_setting(security)
+        self.leave()
+        self.join(ssid, conn, ap, new=True)
+
+    def join(self, ssid, conn, ap, new=False):
+        log(f"joining {ssid}")
+        self.joining = ssid
+        self.failed.discard(ssid)
+        if new or conn is None:
+            self.nm.add_and_activate_connection_async(conn, self.dev, ap.get_path(), None, None)
+        else:
+            self.nm.activate_connection_async(conn, self.dev, None, None, None)
+        self.refresh()
+
+    def changed(self, dev, new, old, reason):
+        if new == NM.DeviceState.ACTIVATED:
+            self.joining = None
+        elif new == NM.DeviceState.FAILED and self.joining:
+            log(f"join failed {self.joining} {reason}")
+            if reason in FAILED:
+                self.failed.add(self.joining)
+                conn = self.saved().get(self.joining)
+                if conn and not self.dev.get_active_connection():
+                    conn.delete_async(None, None)
+            self.joining = None
+        self.later()
+
+    def show_details(self):
+        ap, conn = self.dev.get_active_access_point(), self.dev.get_active_connection()
+        if not ap or not conn:
+            return self.go("list")
+        self.title.set_label(ssid_of(ap))
+        self.condition.set_label(f"Connected · {quality(ap.get_strength())[0]}")
+        ip4 = self.dev.get_ip4_config()
+        address = ip4.get_addresses()[0].get_address() if ip4 and ip4.get_addresses() else "—"
+        security = "WPA3" if ap.get_rsn_flags() & SAE else "WPA2" if ap.get_rsn_flags() else "WPA" if ap.get_wpa_flags() else "Open"
+        facts = (("Band", "5 GHz" if ap.get_frequency() > 4000 else "2.4 GHz"), ("Signal", f"{ap.get_strength()}%"), ("Security", security), ("IP address", address))
+        while child := self.facts.get_first_child():
+            self.facts.remove(child)
+        for i, (key, value) in enumerate(facts):
+            self.facts.attach(label(key, "key"), 0, i, 1, 1)
+            self.facts.attach(Gtk.Label(label=value, xalign=1, css_classes=["value"]), 1, i, 1, 1)
+
+    def disconnect(self):
+        log("disconnect")
+        self.dev.disconnect_async(None, None)
+        self.go("list")
+
+    def forget(self, ssid):
+        if ssid not in self.saved():
+            return
+        if self.forgetting:
+            self.drop()
+        self.forgetting = ssid
+        self.undo.set_label(f"Forgot “{ssid}”  ·  Pad › to undo")
+        self.undo.set_visible(True)
+        self.timer = GLib.timeout_add_seconds(UNDO_S, self.drop)
+        self.refresh()
+
+    def drop(self):
+        conn = self.saved().get(self.forgetting)
+        if conn:
+            log(f"forget {self.forgetting}")
+            conn.delete_async(None, None)
+        self.end_undo()
+        return False
+
+    def keep(self):
+        self.end_undo()
+        self.refresh()
+
+    def end_undo(self):
+        if self.timer:
+            GLib.source_remove(self.timer)
+        self.forgetting, self.timer = None, 0
+        self.undo.set_visible(False)
+        self.hints()
+
+    def go(self, page):
+        self.pages.set_visible_child_name(page)
+        self.hints()
+
+    def leave(self):
+        self.win.set_focus(None)
+        self.keyboard(False)
+        self.go("list")
+        self.refresh()
+
+    def shown(self, active):
+        if active:
+            self.dev.request_scan_async(None, None)
+        elif self.pages.get_visible_child_name() == "join":
+            self.keyboard(False)
+
+
+Wifi().run(sys.argv)

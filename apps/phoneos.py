@@ -68,6 +68,9 @@ class App(Gtk.Application):
         self.add_action(self.state)
         self.win = None
 
+    def keyboard(self, visible):
+        Gio.bus_get_sync(Gio.BusType.SESSION).call("sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "SetVisible", GLib.Variant("(b)", (visible,)), None, 0, -1, None, None)
+
     def hint(self, **hints):
         self.state.set_state(GLib.Variant("a{ss}", hints))
 

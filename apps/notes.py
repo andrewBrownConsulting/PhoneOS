@@ -173,9 +173,6 @@ class Notes(App):
         self.text.grab_focus()
         self.keyboard(True)
 
-    def keyboard(self, visible):
-        Gio.bus_get_sync(Gio.BusType.SESSION).call("sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "SetVisible", GLib.Variant("(b)", (visible,)), None, 0, -1, None, None)
-
     def edited(self, _):
         if self.loading:
             return
