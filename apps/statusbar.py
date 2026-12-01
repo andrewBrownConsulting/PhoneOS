@@ -25,15 +25,20 @@ class Bar:
         style(CSS)
         self.time, self.state = Gtk.Label(), Gtk.Label()
         band(Gtk.CenterBox(css_classes=["bar"], start_widget=self.time, end_widget=self.state), "top", round(36 * U))
-        devices = [proxy(path, NM + ".Device") for path in proxy("/org/freedesktop/NetworkManager", NM).GetDevices()]
-        self.wifi = next((d for d in devices if d.get_cached_property("DeviceType").unpack() == 2), None)
+        self.nm, self.wifi = proxy("/org/freedesktop/NetworkManager", NM), None
+        self.nm.connect("g-properties-changed", lambda _, changed, __: "Devices" in changed.unpack() and self.find())
+        self.find()
+        GLib.timeout_add_seconds(2, self.update)
+
+    def find(self):
+        devices = [proxy(path, NM + ".Device") for path in self.nm.get_cached_property("Devices") or []]
+        self.wifi = next((d for d in devices if d.get_cached_property("DeviceType") == GLib.Variant("u", 2)), None)
         if self.wifi:
             self.wifi.connect("g-properties-changed", lambda *_: self.update())
         self.update()
-        GLib.timeout_add_seconds(2, self.update)
 
     def update(self):
-        online = self.wifi and self.wifi.get_cached_property("State").unpack() == 100
+        online = self.wifi and self.wifi.get_cached_property("State") == GLib.Variant("u", 100)
         self.time.set_label(time.strftime("%H:%M"))
         self.state.set_label(f"{'Wi-Fi' if online else 'No Wi-Fi'}    {battery()}")
         return True

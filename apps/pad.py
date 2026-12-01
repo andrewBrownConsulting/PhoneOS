@@ -6,7 +6,7 @@ import time
 from phoneos import SCREEN, U, band, log, open_app, style
 from gi.repository import Gio, GLib, Gtk
 
-HOLD_MS, MOVE, EDGE, NOTCH, FAST = 400, 12 * U, 52 * U, 26 * U, 0.3 * U
+HOLD_MS, STILL, MOVE, EDGE, NOTCH, FAST = 400, 3 * U, 12 * U, 52 * U, 26 * U, 0.3 * U
 DEFAULT = {"up": "Back", "down": "Home"}
 HINTS = {"up": "ˆ {}", "down": "ˇ {}", "left": "‹ {}", "right": "{} ›", "tap": "{}", "hold": "Hold: {}"}
 CSS = f"""
@@ -94,7 +94,7 @@ class Pad:
             self.group.activate_action("pad", GLib.Variant("s", gesture))
 
     def begin(self, gesture, x, y):
-        self.x, self.y, self.started, self.mode = x, y, time.monotonic(), None
+        self.x, self.y, self.rest, self.mode = x, y, None, None
         self.timer = GLib.timeout_add(HOLD_MS, self.held)
 
     def held(self):
@@ -120,10 +120,12 @@ class Pad:
                 self.origin[axis] += steps * NOTCH
                 for _ in range(abs(steps)):
                     self.send(f"drag-{back if steps < 0 else forth}")
-        elif math.hypot(dx, dy) > MOVE:
+        elif (moved := math.hypot(dx, dy)) > MOVE:
             self.stop_timer()
-            fast = math.hypot(dx, dy) / ((time.monotonic() - self.started) * 1000) > FAST
+            fast = not self.rest or moved - self.rest[1] > FAST * (time.monotonic() - self.rest[0]) * 1000
             self.mode, self.origin = "swipe" if fast else "drag", [dx, dy]
+        elif moved < STILL or not self.rest:
+            self.rest = time.monotonic(), moved
 
     def end(self, gesture, dx, dy):
         self.stop_timer()
