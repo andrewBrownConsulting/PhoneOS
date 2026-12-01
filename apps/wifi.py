@@ -192,7 +192,7 @@ class Wifi(App):
     def hints(self):
         page = self.pages.get_visible_child_name()
         if page == "details":
-            return self.hint(hold="network-wireless-offline-symbolic")
+            return self.hint(hold="network-wireless-offline-symbolic", confirm="1")
         if page == "join":
             return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic")
         on = self.nm.wireless_get_enabled()

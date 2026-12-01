@@ -5,7 +5,7 @@ SSH=${SSH:-$HOME/LocalStorage/PhoneOS/scripts/ssh.sh}
 FULL=$(test "$1" = full && echo 1 || true)
 SUDO='echo 147147 | sudo -S -p ""'
 tar -c apps/*.py apps/icons session | "$SSH" "rm -rf /tmp/v2 && mkdir /tmp/v2 && tar -x -C /tmp/v2 && $SUDO sh -c '
-apk add -q sway grim adwaita-icon-theme gtk4-layer-shell networkmanager libcamera-ipa py3-libcamera py3-numpy py3-gobject3 gtk4.0 gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-plugins-rs-gtk4 gst-libav libglycin squeekboard &&
+apk add -q sway grim adwaita-icon-theme gtk4-layer-shell networkmanager libcamera-ipa py3-libcamera py3-numpy py3-gobject3 gtk4.0 gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-plugins-rs-gtk4 gst-libav libglycin squeekboard py3-cairo &&
 mkdir -p /home/user/.cache/phoneos/gallery && chown -R user /home/user/.cache/phoneos &&
 rm -rf /usr/local/share/phoneos-v2 && install -Dm644 -t /usr/local/share/phoneos-v2 /tmp/v2/apps/*.py /tmp/v2/session/sway.config /tmp/v2/session/keyboard.css && install -Dm644 -t /usr/local/share/phoneos-v2/icons /tmp/v2/apps/icons/*.svg &&
 install -Dm755 /tmp/v2/session/phoneos-v2-session /tmp/v2/session/phoneos-v2-reload -t /usr/local/bin &&

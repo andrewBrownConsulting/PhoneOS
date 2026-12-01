@@ -10,6 +10,7 @@ from gi.repository import Gio, GLib, Gtk
 HOLD_MS, STILL, MOVE, EDGE, NOTCH, FAST = 400, 3 * U, 12 * U, 52 * U, 26 * U, 0.3 * U
 DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
 BAR = int(36 * U)
+CONFIRM_S = 1.0
 DEFAULT = {"up": "go-previous-symbolic"}
 HINTS = ("up", "down", "left", "right", "tap", "hold")
 CSS = f"""
@@ -51,7 +52,12 @@ class Pad:
         self.pad.set_start_widget(self.hints["up"])
         self.pad.set_center_widget(row)
         self.pad.set_end_widget(self.hints["down"])
-        self.win = band(self.pad, "bottom", SCREEN.height // 3)
+        self.ring = Gtk.DrawingArea(can_target=False, hexpand=True, vexpand=True)
+        self.ring.set_draw_func(self.draw)
+        self.progress = 0
+        overlay = Gtk.Overlay(child=self.pad)
+        overlay.add_overlay(self.ring)
+        self.win = band(overlay, "bottom", SCREEN.height // 3)
         handle = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["handle"])
         self.keybar = band(Gtk.Box(css_classes=["keybar"], hexpand=True, vexpand=True), "bottom", BAR, "BOTTOM", False)
         self.keybar.get_child().append(Gtk.Box(hexpand=True))
@@ -66,7 +72,7 @@ class Pad:
         drag.connect("drag-update", self.update)
         drag.connect("drag-end", self.end)
         self.win.add_controller(drag)
-        self.group, self.timer, self.glider = None, 0, 0
+        self.group, self.timer, self.glider, self.filler = None, 0, 0, 0
         self.show({})
         events = Gio.Subprocess.new(["swaymsg", "-m", "-t", "subscribe", '["window"]'], Gio.SubprocessFlags.STDOUT_PIPE)
         self.events = Gio.DataInputStream.new(events.get_stdout_pipe())
@@ -139,8 +145,48 @@ class Pad:
 
     def held(self):
         self.timer, self.mode, self.inside = 0, "hold", True
-        self.send("hold")
+        if self.state.get("confirm"):
+            self.mode, self.confirm_at = "confirm", time.monotonic()
+            self.filler = self.win.add_tick_callback(lambda *_: self.fill())
+        else:
+            self.send("hold")
         return False
+
+    def fill(self):
+        self.progress = min((time.monotonic() - self.confirm_at) / CONFIRM_S, 1)
+        self.ring.queue_draw()
+        if self.progress < 1:
+            return True
+        self.mode, self.filler = "cancelled", 0
+        self.send("hold")
+        GLib.timeout_add(150, self.unfill)
+        return False
+
+    def unfill(self):
+        if self.filler:
+            self.win.remove_tick_callback(self.filler)
+            self.filler = 0
+        self.progress = 0
+        self.ring.queue_draw()
+        return False
+
+    def draw(self, area, cr, w, h):
+        if not self.progress:
+            return
+        m, r = 8 * U + 1, 32 * U - 1
+        l, t, rt, b = m, m, w - m, h - m
+        cr.move_to(w / 2, t)
+        cr.arc(rt - r, t + r, r, -math.pi / 2, 0)
+        cr.arc(rt - r, b - r, r, 0, math.pi / 2)
+        cr.arc(l + r, b - r, r, math.pi / 2, math.pi)
+        cr.arc(l + r, t + r, r, math.pi, 3 * math.pi / 2)
+        cr.close_path()
+        perimeter = 2 * (rt - l - 2 * r) + 2 * (b - t - 2 * r) + 2 * math.pi * r
+        cr.set_source_rgb(0.973, 0.443, 0.443)
+        cr.set_line_width(3 * U)
+        cr.set_line_cap(1)
+        cr.set_dash([self.progress * perimeter, perimeter])
+        cr.stroke()
 
     def stop_timer(self):
         if self.timer:
@@ -148,7 +194,12 @@ class Pad:
             self.timer = 0
 
     def update(self, gesture, dx, dy):
-        if self.mode == "hold":
+        if self.mode == "confirm":
+            x, y = self.x + dx, self.y + dy
+            if not (0 <= x < self.win.get_width() and 0 <= y < self.win.get_height()):
+                self.mode = "cancelled"
+                self.unfill()
+        elif self.mode == "hold":
             x, y = self.x + dx, self.y + dy
             inside = 0 <= x < self.win.get_width() and 0 <= y < self.win.get_height()
             if inside != self.inside:
@@ -170,7 +221,9 @@ class Pad:
 
     def end(self, gesture, dx, dy):
         self.stop_timer()
-        if self.mode == "home":
+        if self.mode in ("confirm", "cancelled"):
+            self.unfill()
+        elif self.mode == "home":
             if dy < -MOVE:
                 self.send("home")
         elif self.mode == "hold":

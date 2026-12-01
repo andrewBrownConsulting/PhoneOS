@@ -11,7 +11,8 @@ def find(n):
     if n.get("focused"):
         return n.get("app_id") or ""
     return next(filter(None, map(find, n["nodes"] + n["floating_nodes"])), "")
-print(find(json.load(sys.stdin)).split(".")[-1].lower())')
+app = find(json.load(sys.stdin))
+print(app.split(".")[-1].lower() if app.startswith("org.phoneos.") else "home")')
 pkill -f "python3 $apps/"
 pkill -x squeekboard
 while pgrep -f "python3 $apps/" >/dev/null; do sleep 0.05; done
