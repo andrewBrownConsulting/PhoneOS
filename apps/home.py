@@ -5,7 +5,7 @@ from phoneos import U, App, open_app, sway
 from gi.repository import GLib, Gtk
 
 COLUMNS = 4
-APPS = [("Camera", "camera-photo-symbolic", "#64748b", "#334155"), ("Gallery", "image-x-generic-symbolic", "#ec4899", "#be185d"), ("Notes", "document-edit-symbolic", "#f59e0b", "#b45309"), ("Wifi", "network-wireless-symbolic", "#3b82f6", "#1d4ed8")]
+APPS = [("Camera", "camera-photo-symbolic", "#64748b", "#334155"), ("Gallery", "image-x-generic-symbolic", "#ec4899", "#be185d"), ("Notes", "document-edit-symbolic", "#f59e0b", "#b45309"), ("Wifi", "network-wireless-symbolic", "#3b82f6", "#1d4ed8"), ("Headphones", "audio-headphones-symbolic", "#a855f7", "#7e22ce")]
 MOVES = {"drag-left": (0, -1), "drag-right": (0, 1), "drag-up": (-1, 0), "drag-down": (1, 0)}
 CSS = f"""
 .clock {{ font-size: {64 * U}px; font-weight: 300; margin-top: {28 * U}px; }}
