@@ -20,7 +20,7 @@ the least code possible. No code comments.
   keyboard, a short swipe up hides it and sends back, a long pull up past a third of the screen goes home; a sideways drag on it moves the text cursor a character per 8 units, sent as cursor:<n> and handled by the App base in any focused text field). Stevia (Phosh's keyboard, with word completion) needs phoc's zphoc_device_state_v1 and will not run under Sway, so we stay on squeekboard. While it is visible the Pad is hidden, so apps never resize. Notes are Markdown files in ~/Notes. Each app is a Gtk.Application `org.phoneos.<Name>`; the
   Pad talks to the focused app (Sway focus events) over GApplication's standard org.gtk.Actions: it activates
   the `pad` action with the gesture name (back, down, left, right, tap, hold, hold-in, hold-out, hold-end,
-  hold-cancel, drag-up/down/left/right, drag-end; home is the Pad's own: a pull up from its bottom edge, or a tap on the home bar under the Pad's card) and shows the app's stateful
+  hold-cancel, drag-up/down/left/right, drag-end; home and back are also buttons inside the Pad's left edge, so the Pad is one shell: buttons, then the gesture zones) and shows the app's stateful
   `pad-state` action (a{ss}: up, down, left, right, tap, hold, label, class, edges, confirm, navigate, slide, wheel, zoom, pan, edgetaps: edge taps on the left/right arrive as tap-left / tap-right instead of left / right). class: rec (red,
   Camera), listen (amber, Alfred hearing you), loading (green, a fading line spins round the border). navigate (lists and grids):
   a screen has navigation or hold, never both; with navigate there is no hold and no edge taps, slow drags move the
@@ -45,7 +45,7 @@ the least code possible. No code comments.
   "open" to bring the app forward) and implements tool_<name>(call_id, **args) returning the reply text (or calling
   self.answer(call_id, text) later). Alfred reads every *.tools.json, lets the model pick one, makes sure the app is
   running, activates its `tool` action and waits for `tool-result`. A power-button hold summons Alfred from anywhere;
-  its `summon-state` (label, text, class) shows on the Pad over the focused app. llama-server keeps the summon prompt
+  its `summon-state` (label, text, class) shows on the Pad over the focused app; a reply (sheet, asked, close) rises as a sheet out of the top of the Pad (a second layer surface, no exclusive zone, up to the status bar): Pad drags scroll it and keep it open, tap closes it, a blue line drains until it closes. llama-server keeps the summon prompt
   with the tools in its own slot (id_slot 1, -np 2), so only the request itself is read each time.
 - V1 (~/LocalStorage/PhoneOS) is read-only reference: reuse ideas and, only where off-the-shelf fails,
   small proven pieces of code.

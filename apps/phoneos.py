@@ -42,7 +42,7 @@ def open_app(app_id):
         sway(f"workspace {name}; exec python3 {HERE}/{name}.py")
 
 
-def band(child, edge, height, layer="TOP", show=True):
+def band(child, edge, height, layer="TOP", show=True, exclusive=True):
     gi.require_version("Gtk4LayerShell", "1.0")
     from gi.repository import Gtk4LayerShell as Layer
 
@@ -52,7 +52,10 @@ def band(child, edge, height, layer="TOP", show=True):
     Layer.set_layer(win, getattr(Layer.Layer, layer))
     for side in (edge, "left", "right"):
         Layer.set_anchor(win, getattr(Layer.Edge, side.upper()), True)
-    Layer.auto_exclusive_zone_enable(win)
+    if exclusive:
+        Layer.auto_exclusive_zone_enable(win)
+    else:
+        Layer.set_exclusive_zone(win, -1)
     if show:
         win.present()
     return win

@@ -24,9 +24,21 @@ DEFAULT = {}
 HINTS = ("up", "down", "left", "right", "tap", "hold")
 CSS = f"""
 .pad {{ background: #16161e; border: 1px solid #23232e; border-radius: {32 * U}px; margin: {8 * U}px; }}
-.side {{ margin: {8 * U}px 0 {8 * U}px {8 * U}px; }}
-.key {{ background: #16161e; border: 1px solid #23232e; border-radius: {24 * U}px; min-width: {64 * U}px; -gtk-icon-size: {24 * U}px; color: #8a8aa0; box-shadow: none; }}
-.key:active {{ background: #22222e; }}
+.side {{ margin: {8 * U}px; }}
+.key {{ background: #20202c; border: 1px solid #2a2a38; border-radius: {24 * U}px; min-width: {70 * U}px; padding: 0; -gtk-icon-size: {24 * U}px; color: #8a8aa0; box-shadow: none; }}
+.key:active {{ background: #2a2a38; }}
+.pad.joined {{ border-top-left-radius: 0; border-top-right-radius: 0; border-top-color: #2a2a38; }}
+.sheet {{ background: #1c1c28; border: 1px solid #2a2a38; border-bottom: none; border-radius: {32 * U}px {32 * U}px 0 0; padding: {8 * U}px {24 * U}px {14 * U}px; }}
+.grip {{ margin-bottom: {12 * U}px; }}
+.head {{ margin-bottom: {10 * U}px; }}
+.voice {{ color: #3b82f6; -gtk-icon-size: {16 * U}px; }}
+.who {{ color: #b4b4c4; font-weight: 700; letter-spacing: 0.06em; font-size: {12 * U}px; }}
+.asked {{ color: #9a9aa8; font-size: {12 * U}px; }}
+.sheet scrolledwindow {{ background: none; }}
+.reply {{ color: #e8e8ee; font-size: {17 * U}px; line-height: 1.4; }}
+.drain {{ margin-top: {10 * U}px; }}
+.drain trough {{ border: none; min-height: {2 * U}px; background: #2a2a38; border-radius: 999px; }}
+.drain progress {{ border: none; min-width: 0; margin: 0; min-height: {2 * U}px; background: #3b82f6; border-radius: 999px; }}
 .pad.glide {{ border-color: #34344a; }}
 .pad.rec {{ background: #2a1216; border-color: #ef4444; }}
 .pad.listen {{ background: #2a2010; border-color: #f59e0b; }}
@@ -70,16 +82,12 @@ class Pad:
         for widget in (self.label, self.text, self.holdring):
             self.below.append(widget)
         row = Gtk.CenterBox(start_widget=self.hints["left"], center_widget=ring, end_widget=self.hints["right"])
-        self.pad = Gtk.CenterBox(orientation=Gtk.Orientation.VERTICAL, css_classes=["pad"])
-        self.pad.set_start_widget(self.hints["up"])
-        self.pad.set_center_widget(row)
-        self.pad.set_end_widget(self.hints["down"])
-        self.ring = Gtk.DrawingArea(can_target=False, hexpand=True, vexpand=True)
-        self.ring.set_draw_func(self.draw)
-        self.progress = 0
-        overlay = Gtk.Overlay(child=self.pad, hexpand=True)
+        zones = Gtk.CenterBox(orientation=Gtk.Orientation.VERTICAL, css_classes=["zones"])
+        zones.set_start_widget(self.hints["up"])
+        zones.set_center_widget(row)
+        zones.set_end_widget(self.hints["down"])
+        overlay = Gtk.Overlay(child=zones, hexpand=True)
         overlay.add_overlay(self.below)
-        overlay.add_overlay(self.ring)
         overlay.connect("get-child-position", self.place)
         self.area = overlay
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=int(8 * U), css_classes=["side"])
@@ -87,10 +95,16 @@ class Pad:
             key = Gtk.Button(icon_name=icon, vexpand=True, css_classes=["key"])
             key.connect("clicked", lambda _, g=gesture: self.send(g))
             side.append(key)
-        bar = Gtk.Box()
-        bar.append(side)
-        bar.append(overlay)
-        self.win = band(bar, "bottom", SCREEN.height // 3)
+        self.pad = Gtk.Box(css_classes=["pad"])
+        self.pad.append(side)
+        self.pad.append(overlay)
+        self.ring = Gtk.DrawingArea(can_target=False, hexpand=True, vexpand=True)
+        self.ring.set_draw_func(self.draw)
+        self.progress = 0
+        shell = Gtk.Overlay(child=self.pad)
+        shell.add_overlay(self.ring)
+        self.win = band(shell, "bottom", SCREEN.height // 3)
+        self.build_sheet()
         handle = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["handle"])
         self.keybar = band(Gtk.Box(css_classes=["keybar"], hexpand=True, vexpand=True), "bottom", BAR, "BOTTOM", False)
         self.keybar.get_child().append(Gtk.Box(hexpand=True))
@@ -179,11 +193,73 @@ class Pad:
             self.group.list_actions()
         return self.group
 
+    def build_sheet(self):
+        from gi.repository import Gtk4LayerShell as Layer
+
+        self.asked = Gtk.Label(xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END, css_classes=["asked"])
+        head = Gtk.Box(spacing=int(8 * U), css_classes=["head"])
+        head.append(Gtk.Image(icon_name="audio-volume-high-symbolic", css_classes=["voice"]))
+        head.append(Gtk.Label(label="ALFRED", css_classes=["who"]))
+        head.append(self.asked)
+        self.reply = Gtk.Label(wrap=True, max_width_chars=10, xalign=0, yalign=0, css_classes=["reply"])
+        room = SCREEN.height - SCREEN.height // 3 + 8 * U - 48 * U - 72 * U
+        self.scroller = Gtk.ScrolledWindow(child=self.reply, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=int(room))
+        self.drain = Gtk.ProgressBar(css_classes=["drain"])
+        sheet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=int(SCREEN.width - 16 * U), css_classes=["sheet"])
+        for widget in (Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["handle", "grip"]), head, self.scroller, self.drain):
+            sheet.append(widget)
+        self.sheet = band(sheet, "bottom", -1, show=False, exclusive=False)
+        Layer.set_margin(self.sheet, Layer.Edge.BOTTOM, SCREEN.height // 3 - int(8 * U))
+        for edge in (Layer.Edge.LEFT, Layer.Edge.RIGHT):
+            Layer.set_anchor(self.sheet, edge, False)
+        self.draining = 0
+
     def summoned(self, *signal):
         changed = signal[-1].unpack()[2]
         if "summon-state" in changed:
             self.summon = changed["summon-state"]
             self.show()
+            self.open_sheet()
+
+    def open_sheet(self):
+        shown = bool(self.summon.get("sheet"))
+        if shown:
+            if self.reply.get_label() != self.summon.get("text", ""):
+                self.reply.set_label(self.summon.get("text", ""))
+                self.scroller.get_vadjustment().set_value(0)
+            asked = self.summon.get("asked", "")
+            self.asked.set_label(f"· “{asked}”" if asked else "")
+            self.drain_for(float(self.summon.get("close", 0)))
+        if shown != self.sheet.get_visible():
+            self.sheet.set_visible(shown)
+        (self.pad.add_css_class if shown else self.pad.remove_css_class)("joined")
+
+    def drain_for(self, seconds):
+        if self.draining:
+            self.drain.remove_tick_callback(self.draining)
+            self.draining = 0
+        self.drain.set_visible(seconds > 0)
+        if seconds > 0:
+            self.drain_end, self.drain_s = time.monotonic() + seconds, seconds
+            self.draining = self.drain.add_tick_callback(self.drained)
+
+    def drained(self, *_):
+        left = max(self.drain_end - time.monotonic(), 0) / self.drain_s
+        self.drain.set_fraction(left)
+        if left:
+            return True
+        self.draining = 0
+        return False
+
+    def scroll(self, gesture):
+        adj = self.scroller.get_vadjustment()
+        adj.set_value(adj.get_value() + (NOTCH if gesture == "drag-down" else -NOTCH))
+        self.alfred("keep")
+        if self.draining:
+            self.drain_for(self.drain_s)
+
+    def alfred(self, what):
+        self.bus.call("org.phoneos.Alfred", "/org/phoneos/Alfred", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("summon", [GLib.Variant("s", what)], {})), None, 0, -1, None, None)
 
     def changed(self, group, name):
         if group is self.group and name == "pad-state":
@@ -202,7 +278,7 @@ class Pad:
         self.dot.set_visible(not self.state.get("tap"))
         self.label.set_label(self.state.get("label", ""))
         self.label.set_visible(bool(self.label.get_label()))
-        self.text.set_label(self.state.get("text", ""))
+        self.text.set_label("" if self.state.get("sheet") else self.state.get("text", ""))
         self.text.set_visible(bool(self.text.get_label()))
         self.text.set_lines(3 if self.label.get_visible() else 4)
         self.pad.set_css_classes(["pad", *self.state.get("class", "").split(), *["glide"] * bool(self.glider)])
@@ -221,8 +297,9 @@ class Pad:
                 self.report(f"{gesture} · drift {self.drift / U:.1f} units" if gesture in ("tap", "hold-end") else gesture)
             return
         if self.summon:
-            what = "cancel" if gesture == "back" else "dismiss"
-            return self.bus.call("org.phoneos.Alfred", "/org/phoneos/Alfred", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("summon", [GLib.Variant("s", what)], {})), None, 0, -1, None, None)
+            if gesture.startswith(("drag", "wheel", "slide", "pan", "zoom")):
+                return self.scroll(gesture) if self.summon.get("sheet") and gesture in ("drag-up", "drag-down") else None
+            return self.alfred("cancel" if gesture == "back" else "dismiss")
         if gesture == "home":
             open_app("org.phoneos.Home")
         elif self.group or self.follow(focused()):
@@ -270,7 +347,9 @@ class Pad:
 
     def draw(self, area, cr, w, h):
         if self.mode == "wheel":
-            cx, cy, radius = w / 2, h / 2, min(w, h) * 0.36
+            ok, zone = self.area.compute_bounds(area)
+            x, y, w, h = (zone.get_x(), zone.get_y(), zone.get_width(), zone.get_height()) if ok else (0, 0, w, h)
+            cx, cy, radius = x + w / 2, y + h / 2, min(w, h) * 0.36
             spin = self.turn - self.dial_turn
             cr.set_source_rgba(0.110, 0.110, 0.149, 0.9)
             cr.set_line_width(14 * U)

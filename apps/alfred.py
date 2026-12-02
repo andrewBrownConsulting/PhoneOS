@@ -240,7 +240,7 @@ class Alfred(App):
         self.add_action(ask)
         self.summon_state = Gio.SimpleAction.new_stateful("summon-state", None, GLib.Variant("a{ss}", {}))
         self.add_action(self.summon_state)
-        self.summoned, self.calls, self.clearing, self.asking, self.clip = False, {}, 0, 0, None
+        self.summoned, self.calls, self.clearing, self.asking, self.clip, self.asked = False, {}, 0, 0, None, ""
         self.voice, self.player, self.speech, self.speaking = None, None, 0, threading.Lock()
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.bus.signal_subscribe(None, "org.gtk.Actions", "Changed", None, None, 0, self.tool_changed)
@@ -515,10 +515,14 @@ class Alfred(App):
             self.show_summon("Cancelled", "", "", 1)
         elif what == "dismiss":
             self.end_summon()
+        elif what == "keep" and self.clearing:
+            GLib.source_remove(self.clearing)
+            self.clearing = GLib.timeout_add_seconds(READ_S * 2, self.end_summon)
 
-    def show_summon(self, label, text, cls, seconds=0):
+    def show_summon(self, label, text, cls, seconds=0, asked=None):
         cancel = {"up": "process-stop-symbolic"} if label in ("Listening", "Thinking") else {}
-        self.summon_state.set_state(GLib.Variant("a{ss}", {"label": label, "text": text, "class": cls, "edges": "0", **cancel}))
+        sheet = {"sheet": "1", "asked": asked, "close": str(seconds), "up": "go-up-symbolic", "down": "go-down-symbolic", "tap": "window-close-symbolic"} if asked is not None else {}
+        self.summon_state.set_state(GLib.Variant("a{ss}", {"label": label, "text": text, "class": cls, "edges": "0", **cancel, **sheet}))
         if self.clearing:
             GLib.source_remove(self.clearing)
             self.clearing = 0
@@ -614,7 +618,8 @@ class Alfred(App):
 
     def replied(self, text, reply):
         log(f"summon reply {reply!r}")
-        self.show_summon("", reply, "", 0)
+        self.asked = text
+        self.show_summon("", reply, "", 0, text)
         self.speak(reply)
         chat = json.loads(ASSISTANT.read_text()) if ASSISTANT.exists() else {"title": "Assistant", "messages": []}
         chat["messages"] += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
@@ -664,7 +669,7 @@ class Alfred(App):
 
     def spoken(self, text, speech):
         if speech == self.speech and self.summoned:
-            self.show_summon("", text, "", READ_S)
+            self.show_summon("", text, "", READ_S * 2, self.asked)
         return False
 
     def type(self):
