@@ -17,6 +17,7 @@ SCREEN = Gdk.Display.get_default().get_monitors()[0].get_geometry()
 U = SCREEN.width / 400
 Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons"))
 HERE = os.path.dirname(os.path.abspath(__file__))
+CONTEXT = os.path.expanduser("~/.cache/phoneos/context")
 CSS = 'window { background: #0f0f14; color: #ffffff; font-family: "Droid Sans"; }\n'
 
 
@@ -85,6 +86,13 @@ class App(Gtk.Application):
             text = f"That didn't work: {e}"
         if text is not None:
             self.answer(call["id"], text)
+
+    def context(self, text):
+        os.makedirs(CONTEXT, exist_ok=True)
+        path = os.path.join(CONTEXT, f"{self.name}.txt")
+        if not os.path.exists(path) or open(path).read() != text:
+            with open(path, "w") as f:
+                f.write(text)
 
     def answer(self, call_id, text):
         log(f"tool answer {text}")

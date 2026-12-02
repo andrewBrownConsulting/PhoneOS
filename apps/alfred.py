@@ -15,7 +15,7 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gst", "1.0")
-from phoneos import HERE, U, App, log, open_app, sway
+from phoneos import CONTEXT, HERE, U, App, log, open_app, sway
 from gi.repository import Gio, GLib, Gst, Gtk, Pango
 
 DATA = Path.home() / ".local/share/alfred"
@@ -405,7 +405,8 @@ class Alfred(App):
         if not start_server():
             return "My model isn't running"
         tools, owners = catalogue()
-        body = {"messages": [{"role": "system", "content": SUMMON}, {"role": "user", "content": text or "Hello"}], "tools": tools,
+        facts = "".join(f"\n{p.read_text().strip()}" for p in sorted(Path(CONTEXT).glob("*.txt"))) if Path(CONTEXT).is_dir() else ""
+        body = {"messages": [{"role": "system", "content": SUMMON + facts}, {"role": "user", "content": text or "Hello"}], "tools": tools,
                 "chat_template_kwargs": {"enable_thinking": False}, "id_slot": 1, "cache_prompt": True, "max_tokens": 1 if text is None else 200}
         request = urllib.request.Request(SERVER + "/v1/chat/completions", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
         message = json.loads(urllib.request.urlopen(request, timeout=300).read())["choices"][0]["message"]

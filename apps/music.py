@@ -1,5 +1,6 @@
 import json
 import random
+import re
 import sys
 import threading
 import urllib.error
@@ -18,6 +19,7 @@ SERVERS = [("http://192.168.1.158:8090", 0.8), ("https://listen.andrewb.site", 4
 SESSION = Path.home() / ".config/PhoneOS/home-music"
 COVERS = Path.home() / ".cache/phoneos/music/covers"
 COOKIE = "hm_session"
+FILLER = {"playlist", "music", "songs", "song", "some", "my", "the", "a"}
 LISTS = ("menu", "search", "playlists", "songs")
 SEARCH_MS = 300
 FLICK = 1.5
@@ -373,7 +375,9 @@ class Music(App):
     def got_playlists(self, result):
         if self.trouble(result, "menu"):
             return
-        self.fill("playlists", result.get("playlists", {}).get("playlist", []))
+        lists = result.get("playlists", {}).get("playlist", [])
+        self.fill("playlists", lists)
+        self.context("Andy's playlists in Music: " + ", ".join(p["name"] for p in lists) + ".")
 
     def trouble(self, result, page):
         if isinstance(result, SignedOut):
@@ -699,10 +703,11 @@ class Music(App):
 
     def tool_play_music(self, call_id, query=""):
         wanted = query.strip().casefold()
+        words = [w for w in re.findall(r"\w+", wanted) if w not in FILLER]
 
         def work():
             lists = self.server.sub("getPlaylists").get("playlists", {}).get("playlist", [])
-            hit = next((p for p in lists if p["name"].casefold() == wanted), None)
+            hit = next((p for p in lists if p["name"].casefold() == wanted), None) or next((p for p in lists if words and all(w in p["name"].casefold() for w in words)), None)
             if hit:
                 return hit["name"], [song_of(e) for e in self.server.sub("getPlaylist", id=hit["id"]).get("playlist", {}).get("entry", [])]
             found = [song_of(e) for e in self.server.sub("search3", query=query, artistCount=0, albumCount=0, songCount=100).get("searchResult3", {}).get("song", [])]
