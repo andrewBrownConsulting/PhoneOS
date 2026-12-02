@@ -147,6 +147,7 @@ class Alfred(App):
         self.ready = ok
         self.status.set_label(MODEL_NAME if ok else "Couldn't start the model")
         self.thread_status.set_label(self.status.get_label())
+        self.hints()
         return False
 
     def load(self, keep=None):
@@ -180,11 +181,12 @@ class Alfred(App):
     def hints(self):
         if self.pages.get_visible_child_name() == "thread":
             if self.listening:
-                return self.hint(label=self.listening, **{"class": "listen", "edges": "0"})
-            return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic", hold="audio-input-microphone-symbolic")
+                return self.hint(label=self.listening, **{"class": "loading" if self.listening == "Transcribing" else "listen", "edges": "0"})
+            waiting = (self.busy and not self.answer) or not self.ready
+            return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic", hold="audio-input-microphone-symbolic", **{"class": "loading" if waiting else ""})
         chat = self.at is not None and self.chats[self.at]
         tap = "chat-message-new-symbolic" if self.at == 0 else "go-next-symbolic" if chat else ""
-        self.hint(navigate="1", tap=tap, left="user-trash-symbolic" if chat else "", right="edit-undo-symbolic" if self.deleted else "")
+        self.hint(**{"class": "" if self.ready else "loading"}, navigate="1", tap=tap, left="user-trash-symbolic" if chat else "", right="edit-undo-symbolic" if self.deleted else "")
 
     def gesture(self, gesture):
         if self.pages.get_visible_child_name() == "thread":
@@ -335,6 +337,8 @@ class Alfred(App):
         if not text or self.busy:
             return
         self.entry.set_text("")
+        self.win.set_focus(None)
+        self.keyboard(False)
         if not self.chat["messages"]:
             self.chat["title"] = text[:40]
             self.title.set_label(self.chat["title"])
@@ -368,6 +372,8 @@ class Alfred(App):
             GLib.idle_add(self.finished, str(e))
 
     def grow(self, piece):
+        if not self.answer:
+            GLib.idle_add(self.hints)
         self.answer += piece
         self.reply.set_label(self.answer.lstrip() + "▍")
         return False

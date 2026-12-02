@@ -11,6 +11,7 @@ HOLD_MS, STILL, MOVE, EDGE, NOTCH, FAST = 400, 3 * U, 12 * U, 52 * U, 26 * U, 0.
 DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
 BAR = int(36 * U)
 CONFIRM_S = 1.0
+SPIN_S, TAIL, SEGMENTS = 1.2, 0.35, 24
 DEFAULT = {"up": "go-previous-symbolic"}
 HINTS = ("up", "down", "left", "right", "tap", "hold")
 CSS = f"""
@@ -18,6 +19,9 @@ CSS = f"""
 .pad.glide {{ border-color: #34344a; }}
 .pad.rec {{ background: #2a1216; border-color: #ef4444; }}
 .pad.listen {{ background: #2a2010; border-color: #f59e0b; }}
+.pad.loading {{ background: #0f2418; border-color: #14532d; }}
+.loading .dot {{ background: #22c55e; }}
+.loading .ring {{ border-color: #14532d; }}
 .listen .dot {{ background: #f59e0b; min-width: {16 * U}px; min-height: {16 * U}px; }}
 .listen .ring {{ border-color: transparent; }}
 .hint {{ color: #5a5a70; -gtk-icon-size: {20 * U}px; margin: {12 * U}px {18 * U}px; }}
@@ -75,7 +79,7 @@ class Pad:
         drag.connect("drag-update", self.update)
         drag.connect("drag-end", self.end)
         self.win.add_controller(drag)
-        self.group, self.timer, self.glider, self.filler = None, 0, 0, 0
+        self.group, self.timer, self.glider, self.filler, self.spinner = None, 0, 0, 0, 0
         self.show({})
         events = Gio.Subprocess.new(["swaymsg", "-m", "-t", "subscribe", '["window"]'], Gio.SubprocessFlags.STDOUT_PIPE)
         self.events = Gio.DataInputStream.new(events.get_stdout_pipe())
@@ -135,6 +139,13 @@ class Pad:
         self.label.set_label(self.state.get("label", ""))
         self.label.set_visible(bool(self.label.get_label()))
         self.pad.set_css_classes(["pad", *self.state.get("class", "").split(), *["glide"] * bool(self.glider)])
+        loading = "loading" in self.state.get("class", "").split()
+        if loading and not self.spinner:
+            self.spinner = self.ring.add_tick_callback(lambda *_: self.ring.queue_draw() or True)
+        elif not loading and self.spinner:
+            self.ring.remove_tick_callback(self.spinner)
+            self.spinner = 0
+            self.ring.queue_draw()
 
     def send(self, gesture):
         log(f"send {gesture}")
@@ -181,7 +192,7 @@ class Pad:
         return False
 
     def draw(self, area, cr, w, h):
-        if not self.progress:
+        if not self.progress and not self.spinner:
             return
         m, r = 8 * U + 1, 32 * U - 1
         l, t, rt, b = m, m, w - m, h - m
@@ -192,11 +203,21 @@ class Pad:
         cr.arc(l + r, t + r, r, math.pi, 3 * math.pi / 2)
         cr.close_path()
         perimeter = 2 * (rt - l - 2 * r) + 2 * (b - t - 2 * r) + 2 * math.pi * r
-        cr.set_source_rgb(0.973, 0.443, 0.443)
         cr.set_line_width(3 * U)
         cr.set_line_cap(1)
-        cr.set_dash([self.progress * perimeter, perimeter])
-        cr.stroke()
+        if self.progress:
+            cr.set_source_rgb(0.973, 0.443, 0.443)
+            cr.set_dash([self.progress * perimeter, perimeter])
+            cr.stroke()
+            return
+        cr.set_line_cap(0)
+        head = (time.monotonic() / SPIN_S % 1) * perimeter
+        piece = TAIL * perimeter / SEGMENTS
+        for i in range(SEGMENTS):
+            cr.set_source_rgba(0.133, 0.773, 0.369, (1 - i / SEGMENTS) ** 2)
+            cr.set_dash([piece, perimeter - piece], perimeter - (head - (i + 1) * piece) % perimeter)
+            cr.stroke_preserve()
+        cr.new_path()
 
     def stop_timer(self):
         if self.timer:
