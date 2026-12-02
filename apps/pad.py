@@ -7,7 +7,7 @@ from phoneos import SCREEN, U, band, log, open_app, style
 
 from gi.repository import Gio, GLib, Gtk
 
-HOLD_MS, STILL, MOVE, EDGE, NOTCH, FAST = 400, 3 * U, 12 * U, 52 * U, 26 * U, 0.3 * U
+HOLD_MS, STILL, MOVE, EDGE, NOTCH, FAST, FLICK = 400, 3 * U, 12 * U, 52 * U, 26 * U, 0.3 * U, 1.0 * U
 DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
 BAR = int(36 * U)
 CONFIRM_S = 1.0
@@ -312,7 +312,8 @@ class Pad:
             if self.bottom and -dy > abs(dx):
                 self.mode = "home"
                 return
-            fast = not self.rest or moved - self.rest[1] > FAST * (time.monotonic() - self.rest[0]) * 1000
+            flick = FLICK if self.state.get("navigate") and abs(dy) > abs(dx) else FAST
+            fast = not self.rest or moved - self.rest[1] > flick * (time.monotonic() - self.rest[0]) * 1000
             if self.state.get("pan"):
                 self.mode = "pan"
                 return
