@@ -22,7 +22,7 @@ NS = {"itunes": "http://www.itunes.com/dtds/podcast-1.0.dtd", "podcast": "https:
 AGENT = {"User-Agent": "PhoneOS-Podcasts/1.0"}
 SPEEDS = (1.0, 1.2, 1.5, 1.8, 2.0)
 SLEEPS = (None, 15, 30, 60, "end")
-BACK_S, FORWARD_S, SAVE_S, FRESH_S, UNDO_S, DONE_S = 15, 30, 5, 1800, 6, 30
+BACK_S, FORWARD_S, SAVE_S, FRESH_S, UNDO_S, DONE_S, LAND_S = 15, 30, 5, 1800, 6, 30, 5
 SPONSOR = re.compile(r"\b(ads?|advert\w*|sponsor\w*|promo\w*|ad break)\b", re.I)
 CSS = f"""
 .crumb {{ color: #66667a; font-size: {12 * U}px; margin: {16 * U}px {24 * U}px 0; }}
@@ -144,7 +144,7 @@ class Podcasts(App):
         self.lists, self.scrolls, self.notes = {}, {}, {}
         self.show_feed, self.came_from, self.removed, self.undo_timer = None, "home", None, 0
         self.playing, self.rate, self.sleep, self.sleep_at, self.chapters, self.loading = False, 1.0, None, None, [], None
-        self.saved, self.refreshed, self.searching = 0, 0, 0
+        self.saved, self.refreshed, self.searching, self.scrub, self.scrub_from, self.target = 0, 0, 0, None, None, None
         self.player = Gst.ElementFactory.make("playbin")
         self.player.set_property("audio-filter", Gst.ElementFactory.make("scaletempo"))
         bus = self.player.get_bus()
@@ -493,7 +493,13 @@ class Podcasts(App):
         if self.loading is not None:
             return self.loading
         ok, ns = self.player.query_position(Gst.Format.TIME)
-        return ns / Gst.SECOND if ok else self.progress(self.data["now"]["guid"]).get("at", 0) if self.data["now"] else 0
+        now = ns / Gst.SECOND if ok else self.progress(self.data["now"]["guid"]).get("at", 0) if self.data["now"] else 0
+        if self.target:
+            at, since = self.target
+            if abs(now - at) > 1 and time.monotonic() - since < LAND_S:
+                return at
+            self.target = None
+        return now
 
     def total(self):
         ok, ns = self.player.query_duration(Gst.Format.TIME)
@@ -504,6 +510,7 @@ class Podcasts(App):
         if self.loading is not None:
             self.loading = at
             return
+        self.target = at, time.monotonic()
         self.player.seek(self.rate, Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT, Gst.SeekType.SET, int(at * Gst.SECOND), Gst.SeekType.NONE, 0)
 
     def jump(self, by):
@@ -579,13 +586,13 @@ class Podcasts(App):
         e = self.current()
         if not e:
             return True
-        at, total = self.position(), self.total()
+        at, total = self.position() if self.scrub is None else self.scrub, self.total()
         self.bar.set_fraction(min(at / total, 1))
         self.times[0].set_label(clock(at))
         self.times[2].set_label("-" + clock(total - at))
         now = self.chapter(at)
         self.times[1].set_label(f"{self.chapters[now][1]}" if now is not None else time.strftime("%-d %B %Y", time.localtime(e["date"])) if e["date"] else "")
-        if self.playing and now is not None and SPONSOR.search(self.chapters[now][1]) and now + 1 < len(self.chapters):
+        if self.playing and self.scrub is None and now is not None and SPONSOR.search(self.chapters[now][1]) and now + 1 < len(self.chapters):
             log(f"skipped chapter {self.chapters[now][1]}")
             self.seek(self.chapters[now + 1][0])
         left = f"Sleep in {max(int((self.sleep_at - time.monotonic()) / 60) + 1, 1)} min" if self.sleep_at else "Sleep at the end" if self.sleep == "end" else ""
@@ -593,7 +600,7 @@ class Podcasts(App):
         if self.sleep_at and time.monotonic() >= self.sleep_at:
             self.sleep, self.sleep_at = None, None
             self.toggle(False)
-        if self.playing and time.monotonic() - self.saved > SAVE_S:
+        if self.playing and self.scrub is None and time.monotonic() - self.saved > SAVE_S:
             self.store()
         self.state_text(f"Podcasts: {'playing' if self.playing else 'paused'} “{e['title']}” from {self.show_of(self.data['now']['feed'])['title']}, {clock(at)} of {clock(total)}, {self.rate:g}× speed")
         return True
@@ -670,14 +677,14 @@ class Podcasts(App):
 
     def slide(self, gesture):
         parts = gesture.split(":")
-        if not hasattr(self, "scrub_from") or self.scrub_from is None:
+        if self.scrub_from is None:
             self.scrub_from = self.position()
-        target = self.scrub_from + float(parts[1]) * min(self.total(), 600)
-        self.bar.set_fraction(min(max(target, 0) / self.total(), 1))
-        self.times[0].set_label(clock(target))
+        self.scrub = min(max(self.scrub_from + float(parts[1]) * min(self.total(), 600), 0), self.total())
         if parts[0] == "slide-end":
-            self.seek(target)
-            self.scrub_from = None
+            self.seek(self.scrub)
+            self.scrub = self.scrub_from = None
+            self.store()
+        self.tick()
 
     def shown(self, active):
         if active:
