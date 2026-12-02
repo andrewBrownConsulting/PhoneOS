@@ -114,6 +114,12 @@ def sync_voice():
     VOICE = HEARD.parent
     sent_path = VOICE / ".sent.json"
     sent = json.loads(sent_path.read_text()) if sent_path.exists() else {}
+    forget = VOICE / "forget"
+    pending = forget.read_text() if forget.exists() else None
+    if pending and sent.get("forget") != pending:
+        voice("inbox/forget", pending.encode())
+        sent["forget"] = pending
+        sent_path.write_text(json.dumps(sent))
     for clip in sorted(HEARD.glob("*.json")) if HEARD.exists() else []:
         if time.time() - clip.stat().st_mtime > SETTLE_S:
             for part in (clip.with_suffix(".wav"), clip):
@@ -128,6 +134,9 @@ def sync_voice():
             sent[name] = stamp
     sent_path.write_text(json.dumps(sent))
     learned = json.loads(voice("outbox/learned.json"))
+    if pending and learned.get("forgot") != pending:
+        return
+    forget.unlink(missing_ok=True)
     (VOICE / "learned.json").write_text(json.dumps(learned))
     for name, stamp in learned.get("models", {}).items():
         if sent.get(name) != stamp:

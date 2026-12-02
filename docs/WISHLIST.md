@@ -7,8 +7,7 @@ Things we want but have not built, newest first. Each says why it waits.
   prepare ("Buffer already allocated", DSP error 9), leaving the DSP stream stuck until a reboot. Routing the
   speaker's MultiMedia3 to SLIMBUS_0_RX as well silenced the speaker. Needs a q6asm-dai fix (close before a second
   prepare) or a kernel with it.
-- **Voice self-training:** a "forget my recordings" option (the clips live on the home server), and a GPU there
-  to make the nightly training and the 4B model fast.
+- **Voice self-training:** a GPU on the home server to make the nightly training and the 4B model fast.
 - **Alfred:** a spoken reply (Piper, V1's en_GB-alan-medium voice), Gallery tools, and context that changes
   (what's playing, Wi-Fi, headphones) without breaking the cached summon prompt.
 - **Microphone after a bad boot:** on boots where SLIMbus logs "QMI wait timeout" every microphone records

@@ -1,6 +1,9 @@
 import json
+import shutil
+import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import gi
@@ -11,6 +14,7 @@ from phoneos import HERE, U, App, log, open_app
 from gi.repository import GLib, Gst, Gtk
 
 VOICE = Path.home() / "Voice"
+TUNED = Path.home() / ".local/share/alfred/models"
 LINES = [line.strip() for line in Path(HERE, "voice-lines.txt").read_text().splitlines() if line.strip()]
 RECORD = "pulsesrc ! audioconvert ! audioresample ! audio/x-raw,rate=16000,channels=1,format=S16LE ! wavenc ! filesink location={}"
 MIN_BYTES = 16000 * 2 * 0.8
@@ -173,7 +177,7 @@ class Settings(App):
     def build_voice(self):
         Gst.init(None)
         VOICE.mkdir(exist_ok=True)
-        self.recorder, self.listening = None, False
+        self.recorder, self.listening, self.forgetting = None, False, False
         self.count = Gtk.Label(xalign=0, css_classes=["count"])
         self.learned = Gtk.Label(xalign=0, wrap=True, css_classes=["count"])
         self.line = Gtk.Label(xalign=0, wrap=True, css_classes=["line"])
@@ -197,7 +201,9 @@ class Settings(App):
         self.learned.set_label(f"Heard you right {learned['right']:.0%} of the time  ·  learned from {learned['clips']} clips  ·  {learned['when']}" if learned and learned['right'] is not None else "Alfred keeps what he hears and learns your voice each night")
         if self.listening:
             return self.hint(label="Listening", **{"class": "listen", "edges": "0"})
-        self.hint(hold="audio-input-microphone-symbolic", left="go-previous-symbolic" if self.at else "", right="go-next-symbolic" if self.at < len(LINES) - 1 else "")
+        if self.forgetting:
+            return self.hint(hold="user-trash-symbolic", confirm="1")
+        self.hint(hold="audio-input-microphone-symbolic", down="user-trash-symbolic", left="go-previous-symbolic" if self.at else "", right="go-next-symbolic" if self.at < len(LINES) - 1 else "")
 
     def gesture(self, gesture):
         page = self.pages.get_visible_child_name()
@@ -205,8 +211,14 @@ class Settings(App):
             return self.menu_gesture(gesture)
         if page == "sound":
             return self.sound_gesture(gesture)
+        if self.forgetting:
+            self.forgetting = False
+            return self.forget() if gesture == "hold" else self.show_line("Kept your recordings")
         if gesture == "back" and not self.recorder:
             self.go("menu")
+        elif gesture == "down" and not self.recorder:
+            self.forgetting = True
+            self.show_line("Forget every recording of your voice, here and on the home server? Hold the Pad until the ring fills. Swipe up to keep them")
         elif gesture == "hold" and not self.recorder:
             self.record()
         elif gesture in ("hold-end", "hold-cancel") and self.recorder:
@@ -268,9 +280,22 @@ class Settings(App):
         self.at = following
         self.show_line("Saved. Next one")
 
+    def forget(self):
+        shutil.rmtree(VOICE / "heard", ignore_errors=True)
+        for path in [*VOICE.glob("[0-9]*.*"), VOICE / "learned.json", VOICE / ".sent.json", *TUNED.glob("ggml-*-andy.bin")]:
+            path.unlink(missing_ok=True)
+        (VOICE / "forget").write_text(f"{time.time():.0f}")
+        subprocess.run(["pkill", "-x", "whisper-server"])
+        log("voice recordings forgotten")
+        self.at = 0
+        self.show_line("Forgotten. Alfred is back to his stock ears, and the home server forgets tonight")
+
     def shown(self, active):
         if not active and self.recorder:
             self.finish(False)
+        if not active and self.forgetting:
+            self.forgetting = False
+            self.show_line("Kept your recordings")
 
 
 Settings().run(sys.argv)
