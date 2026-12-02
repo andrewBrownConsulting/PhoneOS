@@ -2,6 +2,7 @@ import io
 import json
 import re
 import wave
+import zlib
 import uuid
 import subprocess
 import sys
@@ -25,7 +26,7 @@ HEARD = Path.home() / "Voice/heard"
 SERVER = "http://127.0.0.1:8081"
 HOME_BRAIN, HOME_NAME = "http://192.168.1.158:8092", "Qwen 3 4B · home"
 EARS, LIVE_EARS, SHORT_EARS = "http://127.0.0.1:8082", "http://127.0.0.1:8083", "http://127.0.0.1:8084"
-WHISPER, QUICK_WHISPER = (next(p for p in (DATA / f"models/ggml-{size}.en-andy.bin", DATA / f"models/ggml-{size}.en.bin") if p.exists()) for size in ("base", "tiny"))
+VOICE_INBOX, AI_KEY, SYNC_S, SETTLE_S = "https://ai.andrewb.site/voice/", Path.home() / ".config/phoneos/ai-key", 600, 120
 RECORD = "pulsesrc ! audioconvert ! audioresample ! audio/x-raw,rate=16000,channels=1,format=S16LE ! appsink name=sink emit-signals=true sync=false"
 RATE, LIVE_MS, MIN_S, LIVE_S = 16000, 300, 0.6, 10
 MODEL_NAME = "Qwen 3 1.7B · on this phone"
@@ -100,9 +101,47 @@ def start_server():
     return start(SERVER, "/health", ["llama-server", "-m", str(MODEL), "--host", "127.0.0.1", "--port", "8081", "-c", "8192", "-np", "2", "-t", "4", "--jinja"])
 
 
+def ears(size):
+    return next(p for p in (DATA / f"models/ggml-{size}.en-andy.bin", DATA / f"models/ggml-{size}.en.bin") if p.exists())
+
+
+def voice(path, data=None):
+    request = urllib.request.Request(VOICE_INBOX + path, data=data, method="PUT" if data is not None else "GET", headers={"Authorization": f"Bearer {AI_KEY.read_text().strip()}", "User-Agent": "PhoneOS"})
+    return urllib.request.urlopen(request, timeout=60).read()
+
+
+def sync_voice():
+    VOICE = HEARD.parent
+    sent_path = VOICE / ".sent.json"
+    sent = json.loads(sent_path.read_text()) if sent_path.exists() else {}
+    for clip in sorted(HEARD.glob("*.json")) if HEARD.exists() else []:
+        if time.time() - clip.stat().st_mtime > SETTLE_S:
+            for part in (clip.with_suffix(".wav"), clip):
+                voice(f"inbox/heard-{part.name}", part.read_bytes()) if part.exists() else None
+            clip.with_suffix(".wav").unlink(missing_ok=True)
+            clip.unlink()
+    context = "\n".join(p.read_text().strip() for p in sorted(Path(CONTEXT).glob("*.txt"))) if Path(CONTEXT).is_dir() else ""
+    for name, data in [(p.name, p.read_bytes()) for p in sorted(VOICE.glob("[0-9]*.*"))] + [("context.txt", context.encode())]:
+        stamp = str(zlib.crc32(data))
+        if sent.get(name) != stamp:
+            voice(f"inbox/{'' if name == 'context.txt' else 'exam-'}{name}", data)
+            sent[name] = stamp
+    sent_path.write_text(json.dumps(sent))
+    learned = json.loads(voice("outbox/learned.json"))
+    (VOICE / "learned.json").write_text(json.dumps(learned))
+    for name, stamp in learned.get("models", {}).items():
+        if sent.get(name) != stamp:
+            (DATA / "models" / f"{name}.part").write_bytes(voice(f"outbox/{name}"))
+            (DATA / "models" / f"{name}.part").replace(DATA / "models" / name)
+            sent[name] = stamp
+            sent_path.write_text(json.dumps(sent))
+            log(f"new voice model {name}")
+            subprocess.run(["pkill", "-x", "whisper-server"])
+
+
 def start_ears():
-    return all(start(base, "/", ["whisper-server", "-m", str(model), "--host", "127.0.0.1", "--port", base.rsplit(":", 1)[1], "-t", threads, "-ac", context])
-               for base, model, threads, context in ((SHORT_EARS, WHISPER, "4", "512"), (LIVE_EARS, QUICK_WHISPER, "3", "512"), (EARS, WHISPER, "4", "0")))
+    return all(start(base, "/", ["whisper-server", "-m", str(ears(model)), "--host", "127.0.0.1", "--port", base.rsplit(":", 1)[1], "-t", threads, "-ac", context])
+               for base, model, threads, context in ((SHORT_EARS, "base", "4", "512"), (LIVE_EARS, "tiny", "3", "512"), (EARS, "base", "4", "0")))
 
 
 def transcribe(data, base=EARS):
@@ -180,6 +219,8 @@ class Alfred(App):
         self.load()
         self.recorder, self.listening, self.guess = None, False, None
         threading.Thread(target=lambda: GLib.idle_add(self.loaded, start_server() and start_ears() and self.warm()), daemon=True).start()
+        GLib.timeout_add_seconds(SYNC_S, self.sync)
+        GLib.timeout_add_seconds(30, lambda: self.sync() and False)
         return self.pages
 
     def loaded(self, ok):
@@ -355,7 +396,7 @@ class Alfred(App):
         HEARD.mkdir(parents=True, exist_ok=True)
         self.clip = HEARD / f"{datetime.now():%Y%m%d-%H%M%S}"
         self.clip.with_suffix(".wav").write_bytes(clip)
-        self.clip.with_suffix(".json").write_text(json.dumps({"phone": text, "model": (WHISPER if server != LIVE_EARS else QUICK_WHISPER).name}))
+        self.clip.with_suffix(".json").write_text(json.dumps({"phone": text, "model": ears("base").name}))
 
     def transcribed(self, text, keep):
         log(f"heard {text!r} {time.monotonic() - self.released:.2f}s after release")
@@ -450,6 +491,15 @@ class Alfred(App):
             if name in owners and asking == self.asking:
                 return self.use(name, json.loads(call["function"].get("arguments") or "{}"), *owners[name])
         return (message.get("content") or "").strip() or "I'm not sure how to help with that"
+
+    def sync(self):
+        def run():
+            try:
+                sync_voice()
+            except (OSError, ValueError) as e:
+                log(f"voice sync: {e}")
+        threading.Thread(target=run, daemon=True).start()
+        return True
 
     def warm(self):
         started = time.monotonic()
