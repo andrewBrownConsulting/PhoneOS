@@ -271,6 +271,9 @@ class Settings(App):
         if not keep or self.taking.stat().st_size < MIN_BYTES:
             self.taking.unlink(missing_ok=True)
             return self.show_line("Cancelled" if not keep else "Too short, hold the Pad and read it again")
+        if sound.silent(self.taking.read_bytes()[44:]):
+            self.taking.unlink()
+            return self.show_line(sound.DEAD_MIC)
         self.taking.replace(self.clip(self.at))
         self.clip(self.at).with_suffix(".txt").write_text(LINES[self.at] + "\n")
         log(f"voice line {self.at + 1} saved")
