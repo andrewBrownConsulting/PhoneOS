@@ -16,6 +16,7 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gst", "1.0")
+import sound
 from phoneos import CONTEXT, HERE, U, App, log, open_app, sway
 from gi.repository import Gio, GLib, Gst, Gtk, Pango
 
@@ -381,9 +382,12 @@ class Alfred(App):
             recorder.set_state(Gst.State.NULL)
             try:
                 server = SHORT_EARS if len(self.pcm) <= LIVE_S * RATE * 2 else EARS
-                clip = wav(self.pcm)
-                text = transcribe(clip, server) if keep and len(self.pcm) > MIN_S * RATE * 2 and start_ears() else ""
-                if keep and len(self.pcm) > MIN_S * RATE * 2:
+                clip, long = wav(self.pcm), keep and len(self.pcm) > MIN_S * RATE * 2
+                if long and sound.silent(self.pcm):
+                    log("microphone records silence")
+                    return GLib.idle_add(self.dead_mic)
+                text = transcribe(clip, server) if long and start_ears() else ""
+                if long:
                     self.keep_clip(clip, text, server)
             except OSError as e:
                 log(f"transcribe failed: {e}")
@@ -418,6 +422,17 @@ class Alfred(App):
         if text:
             self.entry.set_text(text)
             self.send()
+        return False
+
+    def dead_mic(self):
+        self.listening, self.clip = False, None
+        if self.summoned:
+            return self.show_summon("", sound.DEAD_MIC, "", READ_S * 2) and False
+        if self.guess:
+            self.bubbles.remove(self.guess)
+            self.guess = None
+        self.bubble("assistant", sound.DEAD_MIC).add_css_class("failed")
+        self.hints()
         return False
 
     def unlisten(self):

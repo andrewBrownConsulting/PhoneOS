@@ -3,6 +3,7 @@ import subprocess
 import sys
 import time
 import wave
+from array import array
 from pathlib import Path
 
 SAVED = Path.home() / ".config/phoneos/eq.json"
@@ -16,6 +17,7 @@ OUTPUTS = [("speaker", "Speaker", f'node.name = "{SPEAKER}"'),
 TUNING = {"rumble": 200, "peaks": [[500, 3, 1.0], [6200, -11, 1.4], [9000, -6, 1.2], [1000, 0, 1.0]]}
 LIMIT, RATE, CUT, BOOST, SHARE = 12, 48000, -12, 4, 0.7
 CENTRES = [100 * 2 ** (i / 3) for i in range(23)]
+DEAD_MIC = "The microphone hasn't worked since this boot. Restarting the phone fixes it"
 SWEEP_S, GAP_S, TAIL_S, SWEEPS, LOW, HIGH, DIRECT_S = 2.0, 0.7, 2.0, 3, 50, 20000, 0.01
 
 
@@ -24,6 +26,11 @@ def load():
     gains = {key: {band: saved.get(key, {}).get(band, 0) for band, *_ in BANDS} for key, *_ in OUTPUTS}
     gains["tuning"] = saved.get("tuning", TUNING)
     return gains
+
+
+def silent(pcm):
+    samples = array("h", bytes(pcm[:len(pcm) // 2 * 2]))
+    return samples.count(0) + samples.count(1) + samples.count(-1) >= 0.99 * len(samples)
 
 
 def save(gains):

@@ -12,8 +12,8 @@ Things we want but have not built, newest first. Each says why it waits.
 - **Alfred:** a spoken reply (Piper, V1's en_GB-alan-medium voice), Gallery tools, and context that changes
   (what's playing, Wi-Fi, headphones) without breaking the cached summon prompt.
 - **Microphone after a bad boot:** on boots where SLIMbus logs "QMI wait timeout" every microphone records
-  silence until a reboot (not every time: the 2 Dec 02:37 boot logged it and the mics worked). Detect it and
-  recover, or find the kernel fix.
+  silence until a reboot (not every time: the 2 Dec 02:37 boot logged it and the mics worked). Alfred and Train my voice
+  now notice all-zero recordings and say a restart fixes it; recovering without a reboot needs the kernel fix.
 - **Rear camera** (disabled, REAR = False in camera.py): the imx519 sometimes times out on its I2C bus when it
   starts streaming and stays broken until a reboot. Needs a kernel or driver fix.
 - **Camera on sleep:** release the camera when the screen sleeps with Camera in front.
