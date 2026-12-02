@@ -17,4 +17,3 @@ Things we want but have not built, newest first. Each says why it waits.
 - **Rear camera** (disabled, REAR = False in camera.py): the imx519 sometimes times out on its I2C bus when it
   starts streaming and stays broken until a reboot. Needs a kernel or driver fix.
 - **Notes:** making, renaming and moving folders on the phone (today they come from Alfred or the file system).
-- **Notes:** creating, renaming and moving folders on the phone (today they come from Alfred or ~/Notes).
