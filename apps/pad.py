@@ -178,6 +178,7 @@ class Pad:
         self.stop_glide()
         self.x, self.y, self.rest, self.mode, self.trail = x, y, None, None, []
         self.turn, self.heading, self.anchor, self.sharp, self.path = 0.0, None, (0.0, 0.0), False, 0.0
+        self.points, self.dial, self.dial_start = [(x, y)], None, None
         self.second = bool(self.tapper)
         if self.tapper:
             GLib.source_remove(self.tapper)
@@ -217,15 +218,33 @@ class Pad:
         return False
 
     def draw(self, area, cr, w, h):
-        if self.mode == "wheel":
-            radius = min(w, h) * 0.32
+        if self.mode == "wheel" and self.dial and self.dial_start is not None:
+            cx, cy, radius = self.dial
+            fx, fy = self.points[-1]
             cr.set_line_width(2 * U)
             cr.set_source_rgba(0.541, 0.541, 0.627, 0.35)
-            cr.arc(w / 2, h / 2, radius, 0, 2 * math.pi)
+            cr.arc(cx, cy, radius, 0, 2 * math.pi)
             cr.stroke()
-            angle = self.turn - math.pi / 2
+            for k in range(int(2 * math.pi / WHEEL_STEP)):
+                a = self.dial_start + k * WHEEL_STEP
+                inner = radius - (10 if k == 0 else 6) * U
+                cr.set_source_rgba(0.541, 0.541, 0.627, 0.9 if k == 0 else 0.6)
+                cr.move_to(cx + inner * math.cos(a), cy + inner * math.sin(a))
+                cr.line_to(cx + radius * math.cos(a), cy + radius * math.sin(a))
+                cr.stroke()
+            swept = max(min(self.turn - self.dial_turn, 2 * math.pi), -2 * math.pi)
+            cr.set_source_rgba(0.231, 0.510, 0.965, 0.8)
+            cr.set_line_width(4 * U)
+            (cr.arc if swept >= 0 else cr.arc_negative)(cx, cy, radius, self.dial_start, self.dial_start + swept)
+            cr.stroke()
+            cr.set_line_width(2 * U)
             cr.set_source_rgb(0.541, 0.541, 0.627)
-            cr.arc(w / 2 + radius * math.cos(angle), h / 2 + radius * math.sin(angle), 6 * U, 0, 2 * math.pi)
+            cr.move_to(cx, cy)
+            cr.line_to(fx, fy)
+            cr.stroke()
+            cr.arc(cx, cy, 3 * U, 0, 2 * math.pi)
+            cr.fill()
+            cr.arc(fx, fy, 6 * U, 0, 2 * math.pi)
             cr.fill()
             return
         if not self.progress and not self.spinner:
@@ -358,6 +377,7 @@ class Pad:
         if math.hypot(dx - ax, dy - ay) < SEGMENT:
             return False
         self.path += math.hypot(dx - ax, dy - ay)
+        self.points = self.points[-39:] + [(self.x + dx, self.y + dy)]
         heading = math.atan2(dy - ay, dx - ax)
         change = (heading - self.heading + math.pi) % (2 * math.pi) - math.pi if self.heading is not None else 0.0
         self.sharp = abs(change) > SHARP
@@ -370,14 +390,46 @@ class Pad:
         log(f"wheel from {self.mode}")
         self.stop_timer()
         self.mode, self.wheel_base, self.wheel_at, self.wheel_dir, self.wheel_rate = "wheel", self.turn, time.monotonic(), 0, 0.0
+        self.fit()
+        self.anchor_dial()
         self.pad.add_css_class("glide")
         self.ring.queue_draw()
+
+    def fit(self):
+        pts = self.points[-24:]
+        n = len(pts)
+        if n < 5:
+            return
+        sx, sy = sum(p[0] for p in pts), sum(p[1] for p in pts)
+        sxx, syy, sxy = sum(p[0] ** 2 for p in pts), sum(p[1] ** 2 for p in pts), sum(p[0] * p[1] for p in pts)
+        z = [p[0] ** 2 + p[1] ** 2 for p in pts]
+        a = [[sxx, sxy, sx], [sxy, syy, sy], [sx, sy, n]]
+        b = [-sum(p[0] * q for p, q in zip(pts, z)), -sum(p[1] * q for p, q in zip(pts, z)), -sum(z)]
+        det = det3(a)
+        if abs(det) < 1e-6:
+            return
+        d, e, f = (det3([[b[i] if j == k else a[i][j] for j in range(3)] for i in range(3)]) / det for k in range(3))
+        cx, cy = -d / 2, -e / 2
+        r2 = cx * cx + cy * cy - f
+        if r2 <= (8 * U) ** 2 or r2 >= (self.win.get_width() * 0.6) ** 2:
+            return
+        fit = (cx, cy, math.sqrt(r2))
+        self.dial = fit if not self.dial else tuple(o + 0.3 * (v - o) for o, v in zip(self.dial, fit))
+
+    def anchor_dial(self):
+        if self.dial:
+            fx, fy = self.points[-1]
+            self.dial_start, self.dial_turn = math.atan2(fy - self.dial[1], fx - self.dial[0]), self.turn
 
     def wheel(self, dx, dy):
         if not self.turning(dx, dy):
             return
+        self.fit()
+        if self.dial and self.dial_start is None:
+            self.anchor_dial()
         if self.sharp:
             self.wheel_base, self.wheel_at, self.wheel_dir, self.wheel_rate = self.turn, time.monotonic(), 0, 0.0
+            self.anchor_dial()
             return
         steps = int((self.turn - self.wheel_base) / WHEEL_STEP)
         if steps:
@@ -451,6 +503,11 @@ def focused(node=None):
     if node.get("focused"):
         return node.get("app_id")
     return next(filter(None, map(focused, node["nodes"] + node["floating_nodes"])), None)
+
+
+def det3(m):
+    return (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]))
 
 
 def direction(dx, dy):
