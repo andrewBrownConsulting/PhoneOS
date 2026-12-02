@@ -1,3 +1,4 @@
+import re
 import sys
 import time
 from datetime import date, datetime
@@ -8,6 +9,7 @@ from gi.repository import Gio, GLib, Gtk, Pango
 
 NOTES = Path.home() / "Notes"
 TRASH = NOTES / ".trash"
+PINS = NOTES / ".pinned"
 UNDO_S = 6
 CSS = f"""
 .heading {{ font-size: {28 * U}px; font-weight: 700; margin: {16 * U}px {24 * U}px {8 * U}px; }}
@@ -18,6 +20,7 @@ list > row.highlight {{ background: #1c1c28; }}
 .name {{ color: #ffffff; font-size: {17 * U}px; }}
 .when, .preview {{ color: #9a9aa8; font-size: {13 * U}px; }}
 .name + .when {{ font-size: {15 * U}px; }}
+.mark {{ color: #7a7a8c; margin: 0 {8 * U}px; }}
 .empty {{ color: #7a7a8c; font-size: {15 * U}px; margin-top: {80 * U}px; }}
 .undo {{ background: #262632; color: #e8e8ee; border: none; box-shadow: none; font-weight: 400; border-radius: {12 * U}px; padding: {10 * U}px {14 * U}px; margin: {8 * U}px {16 * U}px; font-size: {14 * U}px; }}
 .nav {{ background: none; border: none; box-shadow: none; color: #3b82f6; font-size: {16 * U}px; padding: 0; min-height: 0; }}
@@ -41,10 +44,22 @@ def ago(when):
     return when.strftime("%B %Y"), f"{when.day} {when:%b}"
 
 
+def boxes(text):
+    return re.sub(r"^(\s*)- \[([ xX])\] ", lambda m: m[1] + ("□ " if m[2] == " " else "▣ "), text, flags=re.M)
+
+
+def marks(text):
+    return re.sub(r"^(\s*)([□▣]) ", lambda m: m[1] + ("- [ ] " if m[2] == "□" else "- [x] "), text, flags=re.M)
+
+
+def key(item):
+    return item if isinstance(item, Path) else item and item.path
+
+
 class Note:
     def __init__(self, path):
         self.path = path
-        lines = [line.strip() for line in path.read_text().splitlines() if line.strip()]
+        lines = [line.strip() for line in boxes(path.read_text()).splitlines() if line.strip()]
         self.title = lines[0].lstrip("# ") if lines else "New note"
         self.preview = " · ".join(lines[1:4])
         self.when = datetime.fromtimestamp(path.stat().st_mtime)
@@ -57,22 +72,28 @@ class Notes(App):
     def build(self):
         NOTES.mkdir(exist_ok=True)
         TRASH.mkdir(exist_ok=True)
-        self.notes, self.at, self.note, self.deleted, self.saver, self.undo_timer, self.loading = [], None, None, None, 0, 0, False
+        self.notes, self.at, self.note, self.deleted, self.saver, self.undo_timer, self.loading, self.dir, self.pinned = [], None, None, None, 0, 0, False, NOTES, set()
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, activate_on_single_click=True)
-        self.list.connect("row-activated", lambda _, row: self.open(self.notes[row.get_index()]))
+        self.list.connect("row-activated", lambda _, row: self.pick(self.notes[row.get_index()]))
         self.list.set_header_func(self.header)
         self.empty = Gtk.Label(label="No notes yet", justify=Gtk.Justification.CENTER, css_classes=["empty"])
         self.undo = Gtk.Button(css_classes=["undo"], visible=False)
         self.undo.connect("clicked", lambda _: self.restore())
         self.scroll = Gtk.ScrolledWindow(child=self.list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.heading = Gtk.Label(label="Notes", xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["heading"])
         browse = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        for widget in (Gtk.Label(label="Notes", xalign=0, css_classes=["heading"]), self.empty, self.scroll, self.undo):
+        for widget in (self.heading, self.empty, self.scroll, self.undo):
             browse.append(widget)
 
         self.buffer = Gtk.TextBuffer()
         self.title_tag = self.buffer.create_tag("title", weight=700, scale=28 / 17, pixels_below_lines=int(8 * U))
+        self.done_tag = self.buffer.create_tag("done", strikethrough=True, foreground="#7a7a8c")
         self.buffer.connect("changed", self.edited)
+        self.buffer.connect("notify::cursor-position", lambda *_: self.hints())
         self.text = Gtk.TextView(buffer=self.buffer, wrap_mode=Gtk.WrapMode.WORD_CHAR, vexpand=True, pixels_inside_wrap=int(4 * U), pixels_below_lines=int(6 * U))
+        click = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        click.connect("pressed", self.clicked)
+        self.text.add_controller(click)
         back = Gtk.Button(label="‹ Notes", css_classes=["nav"])
         back.connect("clicked", lambda _: self.close())
         self.stamp = Gtk.Label(hexpand=True, xalign=1, css_classes=["stamp"])
@@ -91,36 +112,49 @@ class Notes(App):
 
     def load(self, keep=None):
         self.list.remove_all()
-        self.notes = sorted((Note(p) for p in NOTES.glob("*.md")), key=lambda n: n.when, reverse=True)
-        self.notes.insert(0, None)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.pinned = {NOTES / line for line in PINS.read_text().splitlines() if line} if PINS.exists() else set()
+        folders = sorted((p for p in self.dir.iterdir() if p.is_dir() and not p.name.startswith(".")), key=lambda p: p.name.casefold())
+        notes = sorted((Note(p) for p in self.dir.glob("*.md")), key=lambda n: (n.path in self.pinned, n.when), reverse=True)
+        self.notes = [None, *folders, *notes]
+        self.heading.set_label("Notes" if self.dir == NOTES else self.dir.name)
         for note in self.notes:
             if note is None:
                 self.list.append(Gtk.Label(label="+ New note", xalign=0, css_classes=["name"]))
                 continue
-            section, stamp = ago(note.when)
             top = Gtk.Box()
+            if isinstance(note, Path):
+                top.append(Gtk.Image(icon_name="folder-symbolic", pixel_size=int(20 * U), css_classes=["mark"]))
+                top.append(Gtk.Label(label=note.name, xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END, css_classes=["name"]))
+                top.append(Gtk.Label(label=str(len(list(note.glob("*.md")))), css_classes=["when"]))
+                self.list.append(top)
+                continue
             top.append(Gtk.Label(label=note.title, xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END, css_classes=["name"]))
-            top.append(Gtk.Label(label=stamp, css_classes=["when"]))
+            if note.path in self.pinned:
+                top.append(Gtk.Image(icon_name="view-pin-symbolic", pixel_size=int(14 * U), css_classes=["mark"]))
+            top.append(Gtk.Label(label=ago(note.when)[1], css_classes=["when"]))
             row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             row.append(top)
             if note.preview:
                 row.append(Gtk.Label(label=note.preview, xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["preview"]))
             self.list.append(row)
         self.empty.set_visible(len(self.notes) == 1)
-        paths = [n and n.path for n in self.notes]
+        paths = [key(n) for n in self.notes]
         self.at = None
         if keep in paths:
             self.highlight(paths.index(keep))
         self.hints()
 
+    def section(self, item):
+        if item is None:
+            return None
+        if isinstance(item, Path):
+            return "Folders"
+        return "Pinned" if item.path in self.pinned else ago(item.when)[0]
+
     def header(self, row, before):
-        note = self.notes[row.get_index()]
-        previous = before and self.notes[before.get_index()]
-        if note is None:
-            row.set_header(None)
-            return
-        section = ago(note.when)[0]
-        if previous is None or ago(previous.when)[0] != section:
+        section = self.section(self.notes[row.get_index()])
+        if section and section != (before and self.section(self.notes[before.get_index()])):
             row.set_header(Gtk.Label(label=section.upper(), xalign=0, css_classes=["section"]))
         else:
             row.set_header(None)
@@ -142,10 +176,12 @@ class Notes(App):
 
     def hints(self):
         if self.pages.get_visible_child_name() == "edit":
-            return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic")
-        picked = self.at is not None and self.notes[self.at] is not None
-        new = self.at == 0
-        self.hint(navigate="1", tap="document-new-symbolic" if new else "go-next-symbolic" if picked else "", left="user-trash-symbolic" if picked else "", right="edit-undo-symbolic" if self.deleted else "")
+            box = re.match(r"\s*([□▣]) ", self.line()[1])
+            return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic", right="checkbox-checked-symbolic" if box and box[1] == "□" else "checkbox-symbolic")
+        item = self.notes[self.at] if self.at is not None else None
+        picked, folder = isinstance(item, Note), isinstance(item, Path)
+        tap = "document-new-symbolic" if self.at == 0 else "go-next-symbolic" if picked else "folder-open-symbolic" if folder else ""
+        self.hint(navigate="1", tap=tap, left="user-trash-symbolic" if picked else "", right="edit-undo-symbolic" if self.deleted else "", down="view-pin-symbolic" if picked else "")
 
     def gesture(self, gesture):
         if self.pages.get_visible_child_name() == "edit":
@@ -153,6 +189,11 @@ class Notes(App):
                 self.close()
             elif gesture in ("tap", "down"):
                 self.type()
+            elif gesture == "right":
+                self.tick()
+        elif gesture == "back" and self.dir != NOTES:
+            self.dir = self.dir.parent
+            self.load(keep=self.dir / self.heading.get_label())
         elif gesture == "back":
             open_app("org.phoneos.Home")
         elif gesture in ("drag-up", "drag-down") and self.notes:
@@ -161,16 +202,59 @@ class Notes(App):
         elif gesture == "navigate" and self.at is None:
             self.highlight(0)
         elif gesture == "tap" and self.at is not None:
-            self.open(self.notes[self.at])
-        elif gesture == "left" and self.at is not None and self.notes[self.at] is not None:
+            self.pick(self.notes[self.at])
+        elif gesture == "left" and self.at is not None and isinstance(self.notes[self.at], Note):
             self.delete(self.notes[self.at])
+        elif gesture == "down" and self.at is not None and isinstance(self.notes[self.at], Note):
+            self.pin(self.notes[self.at].path)
         elif gesture == "right" and self.deleted:
             self.restore()
 
+    def pick(self, item):
+        if isinstance(item, Path):
+            self.dir = item
+            self.load()
+        else:
+            self.open(item)
+
+    def pin(self, path):
+        self.pinned ^= {path}
+        PINS.write_text("".join(f"{p.relative_to(NOTES)}\n" for p in sorted(self.pinned)))
+        self.load(keep=path)
+
+    def line(self, at=None):
+        start = at.copy() if at else self.buffer.get_iter_at_mark(self.buffer.get_insert())
+        start.set_line_offset(0)
+        end = start.copy()
+        if not end.ends_line():
+            end.forward_to_line_end()
+        return start, self.buffer.get_text(start, end, False)
+
+    def tick(self, at=None):
+        start, text = self.line(at)
+        box = re.match(r"\s*([□▣] )?", text)
+        start.forward_chars(box.end() - (2 if box[1] else 0))
+        if box[1]:
+            end = start.copy()
+            end.forward_char()
+            self.buffer.delete(start, end)
+            self.buffer.insert(start, "▣" if box[1][0] == "□" else "□")
+        else:
+            self.buffer.insert(start, "□ ")
+        self.hints()
+
+    def clicked(self, click, n, x, y):
+        bx, by = self.text.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y))
+        ok, at = self.text.get_iter_at_location(bx, by)
+        box = ok and re.match(r"\s*[□▣] ", self.line(at)[1])
+        if box and at.get_line_offset() < box.end():
+            click.set_state(Gtk.EventSequenceState.CLAIMED)
+            self.tick(at)
+
     def open(self, note):
-        self.note = note.path if note else NOTES / f"{datetime.now():%Y%m%d-%H%M%S}.md"
+        self.note = note.path if note else self.dir / f"{datetime.now():%Y%m%d-%H%M%S}.md"
         self.loading = True
-        self.buffer.set_text(self.note.read_text() if note else "")
+        self.buffer.set_text(boxes(self.note.read_text()) if note else "")
         self.loading = False
         self.style_title()
         self.buffer.place_cursor(self.buffer.get_end_iter())
@@ -198,10 +282,13 @@ class Notes(App):
         line_end = start.copy()
         line_end.forward_to_line_end()
         self.buffer.apply_tag(self.title_tag, start, line_end)
+        self.buffer.remove_tag(self.done_tag, *self.buffer.get_bounds())
+        for done in re.finditer(r"^\s*▣ .*", self.buffer.get_text(*self.buffer.get_bounds(), False), re.M):
+            self.buffer.apply_tag(self.done_tag, self.buffer.get_iter_at_offset(done.start()), self.buffer.get_iter_at_offset(done.end()))
 
     def save(self):
         self.saver = 0
-        text = self.buffer.get_text(*self.buffer.get_bounds(), False)
+        text = marks(self.buffer.get_text(*self.buffer.get_bounds(), False))
         if text.strip():
             tmp = self.note.with_suffix(".tmp")
             tmp.write_text(text if text.endswith("\n") else text + "\n")
@@ -247,16 +334,17 @@ class Notes(App):
         self.hints()
         return False
 
-    def tool_new_note(self, call_id, text):
-        NOTES.mkdir(exist_ok=True)
+    def tool_new_note(self, call_id, text, folder=""):
+        self.dir = NOTES / folder.strip("/. ") if folder.strip("/. ") else NOTES
+        self.dir.mkdir(parents=True, exist_ok=True)
         lines = text.strip().split("\n", 1)
-        path = NOTES / f"{datetime.now():%Y%m%d-%H%M%S}.md"
+        path = self.dir / f"{datetime.now():%Y%m%d-%H%M%S}.md"
         path.write_text(f"# {lines[0]}\n" + (lines[1].strip() + "\n" if len(lines) > 1 else ""))
         self.open(Note(path))
         return f"Noted: {lines[0]}"
 
     def tool_read_note(self, call_id, words=""):
-        notes = sorted((Note(p) for p in NOTES.glob("*.md")), key=lambda n: n.when, reverse=True)
+        notes = sorted((Note(p) for p in NOTES.rglob("*.md") if TRASH not in p.parents), key=lambda n: n.when, reverse=True)
         hit = next((n for n in notes if all(w in n.path.read_text().casefold() for w in words.casefold().split())), None)
         if not hit:
             return f"No note mentions {words}" if words else "There are no notes"
@@ -266,7 +354,7 @@ class Notes(App):
         if not active and self.pages.get_visible_child_name() == "edit":
             self.keyboard(False)
         if active and self.pages.get_visible_child_name() == "list":
-            self.load(keep=self.notes[self.at] and self.notes[self.at].path if self.at is not None and self.at < len(self.notes) else None)
+            self.load(keep=key(self.notes[self.at]) if self.at is not None and self.at < len(self.notes) else None)
 
 
 Notes().run(sys.argv)

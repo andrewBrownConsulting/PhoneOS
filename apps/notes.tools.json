@@ -10,6 +10,10 @@
      "text": {
       "type": "string",
       "description": "The note: a short title line, then the rest"
+     },
+     "folder": {
+      "type": "string",
+      "description": "Folder to put it in, only if one is named"
      }
     },
     "required": [
