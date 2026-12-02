@@ -7,7 +7,7 @@ from phoneos import SCREEN, U, band, log, open_app, style
 
 from gi.repository import Gio, GLib, Gtk
 
-HOLD_MS, STILL, MOVE, EDGE, NOTCH, FAST, FLICK = 400, 3 * U, 12 * U, 52 * U, 26 * U, 0.3 * U, 1.0 * U
+HOLD_MS, STILL, MOVE, EDGE, NOTCH, FAST, DECIDE = 400, 3 * U, 12 * U, 52 * U, 26 * U, 0.35 * U, 30 * U
 DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
 BAR = int(36 * U)
 CONFIRM_S = 1.0
@@ -300,6 +300,8 @@ class Pad:
             if inside != self.inside:
                 self.inside = inside
                 self.send("hold-in" if inside else "hold-out")
+        elif self.mode == "swipe":
+            pass
         elif self.mode == "drag":
             now = time.monotonic()
             self.trail = [s for s in self.trail if now - s[0] < TRAIL] + [(now, dx, dy)]
@@ -312,16 +314,22 @@ class Pad:
             if self.bottom and -dy > abs(dx):
                 self.mode = "home"
                 return
-            flick = FLICK if self.state.get("navigate") and abs(dy) > abs(dx) else FAST
-            fast = not self.rest or moved - self.rest[1] > flick * (time.monotonic() - self.rest[0]) * 1000
             if self.state.get("pan"):
                 self.mode = "pan"
                 return
             slide = self.state.get("slide")
-            if slide and abs(dx) > abs(dy) and (slide != "slow" or not fast):
+            if slide == "1" and abs(dx) > abs(dy):
                 self.mode = "slide"
                 return
-            self.mode, self.origin = "swipe" if fast else "drag", [dx, dy]
+            if moved < DECIDE:
+                return
+            fast = self.fast(moved)
+            if slide and abs(dx) > abs(dy) and not fast:
+                self.mode = "slide"
+                return
+            self.mode, self.origin = "swipe" if fast else "drag", [0.0, 0.0]
+            if self.mode == "drag":
+                self.travel(dx, dy)
         elif moved < STILL or not self.rest:
             self.rest = time.monotonic(), moved
 
@@ -350,12 +358,17 @@ class Pad:
             self.fling(dx, dy)
         elif self.mode in ("zoom", "pan"):
             self.send(f"{self.mode}-end")
-        elif self.mode == "swipe":
+        elif self.mode == "swipe" or (self.mode is None and math.hypot(dx, dy) > MOVE and self.fast(math.hypot(dx, dy))):
             self.send(direction(dx, dy))
+        elif self.mode is None and math.hypot(dx, dy) > MOVE:
+            self.send("drag-end")
         elif self.edge() == "tap" and self.state.get("zoom") and not self.second:
             self.tapper = GLib.timeout_add(TAP_WAIT_MS, self.tapped)
         else:
             self.send(self.edge())
+
+    def fast(self, moved):
+        return not self.rest or moved - self.rest[1] > FAST * (time.monotonic() - self.rest[0]) * 1000
 
     def tapped(self):
         self.tapper = 0

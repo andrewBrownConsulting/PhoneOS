@@ -24,8 +24,9 @@ the least code possible. No code comments.
   `pad-state` action (a{ss}: up, down, left, right, tap, hold, label, class, edges, confirm, navigate, slide, wheel, zoom, pan, edgetaps: edge taps on the left/right arrive as tap-left / tap-right instead of left / right). class: rec (red,
   Camera), listen (amber, Alfred hearing you), loading (green, a fading line spins round the border). navigate (lists and grids):
   a screen has navigation or hold, never both; with navigate there is no hold and no edge taps, slow drags move the
-  highlight at once (drag steps, no glide after lifting), a tap anywhere opens it; a vertical swipe there must be a real flick (1 unit/ms, about 3x the
-  usual swipe speed), so ordinary vertical moves scroll and only a fast flick up goes back. slide: horizontal
+  highlight at once (drag steps, no glide after lifting), a tap anywhere opens it. Swipe or drag is decided from the speed
+  over the first 30 units of movement (swipes above 0.35 units/ms; measured on Andy's thumb: swipes 1.5-2.5,
+  scrolls 0.02-0.09), and a swipe stays a swipe. slide: horizontal
   drags stream slide:<fraction> and slide-end:<fraction>:<speed> ("slow": only slow drags, quick swipes stay swipes). Wheel: on screens with navigate or
   wheel, resting the thumb 250 ms arms the wheel (the bezel appears) and circling then turns it; lifting without
   circling is a tap; a touch that moves before 250 ms is a drag or swipe and never becomes a wheel; every 30° is a step, more when spinning fast; clockwise

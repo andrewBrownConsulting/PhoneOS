@@ -19,6 +19,9 @@ test | open | tool | mark | log | wait-log | state)
 	[ "$1" = wait-log ] && shift && set -- wait "$@"
 	exec "$HERE/testmode.sh" "$@"
 	;;
+swipes)
+	"$SSH" "cat >/tmp/swipes_phone.py && echo $PASSWORD | sudo -S -p '' python3 -I -u /tmp/swipes_phone.py ${2:-60}" <"$HERE/swipes_phone.py"
+	;;
 alfred-eval)
 	shift
 	exec python3 "$HERE/alfred_eval.py" "$@"
@@ -40,6 +43,7 @@ key:   power|volup|voldown [MS] | power double
 any:   wait SECONDS
 test:  test on|off|status  (snapshot the phone's state, restore it afterwards)
 apps:  open APP | tool APP NAME [JSON] | state | mark | log [MARK] [PATTERN] | wait-log MARK PATTERN [SECONDS]
+swipes [SECONDS]: measure real swipes on the touchscreen (distance, time, speed at the Pad's decision point)
 eval:  alfred-eval [--only TEXT] [--all] [--min 0.8]      perf: perf [--seconds N] [--launch] [--battery MINUTES]
 e.g.   phone.sh pad tap wait 0.5 wheel 2 key power double
 EOF
