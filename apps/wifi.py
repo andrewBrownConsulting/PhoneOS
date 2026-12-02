@@ -1,4 +1,8 @@
+import http.client
 import sys
+import threading
+import time
+import urllib.request
 
 import gi
 
@@ -7,6 +11,11 @@ from phoneos import U, App, log, open_app
 from gi.repository import GLib, Gtk, NM, Pango
 
 UNDO_S = 6
+SPEED_HOST = "speed.cloudflare.com"
+AGENT = {"User-Agent": "PhoneOS"}
+TEST_S = 6
+MOST = 25_000_000
+CHUNK = bytes(65536)
 SAE = 0x400
 FAILED = {NM.DeviceStateReason.NO_SECRETS, NM.DeviceStateReason.SUPPLICANT_DISCONNECT, NM.DeviceStateReason.SUPPLICANT_TIMEOUT, NM.DeviceStateReason.SUPPLICANT_FAILED}
 CSS = f"""
@@ -35,6 +44,12 @@ list > row.current {{ min-height: {80 * U}px; }}
 .action {{ color: #f87171; }}
 entry {{ background: #1c1c26; color: #ffffff; border: none; border-radius: {12 * U}px; min-height: {48 * U}px; padding: 0 {12 * U}px; margin: {12 * U}px {24 * U}px; font-size: {18 * U}px; caret-color: #3b82f6; }}
 .note {{ color: #9a9aa8; font-size: {14 * U}px; margin: 0 {24 * U}px; }}
+.tiles {{ margin: 0 {24 * U}px; }}
+.tile {{ background: #1c1c26; border-radius: {16 * U}px; padding: {16 * U}px; }}
+.speed {{ font-size: {32 * U}px; font-weight: 700; }}
+.unit {{ color: #9a9aa8; font-size: {16 * U}px; }}
+.latency {{ color: #9a9aa8; font-size: {16 * U}px; margin: {12 * U}px {24 * U}px 0; }}
+.retest {{ background: none; border: none; box-shadow: none; color: #3b82f6; font-size: {16 * U}px; font-weight: 400; padding: 0; min-height: 0; }}
 """
 
 
@@ -55,6 +70,57 @@ def label(text, *classes, **props):
     return Gtk.Label(label=text, xalign=0, css_classes=list(classes), **props)
 
 
+def latency():
+    conn = http.client.HTTPSConnection(SPEED_HOST, timeout=5)
+    times = []
+    for _ in range(6):
+        start = time.monotonic()
+        conn.request("GET", "/__down?bytes=0", headers=AGENT)
+        conn.getresponse().read()
+        times.append(time.monotonic() - start)
+    conn.close()
+    return sorted(times[1:])[2] * 1000
+
+
+def fetch(path, data=None):
+    return urllib.request.urlopen(urllib.request.Request(f"https://{SPEED_HOST}/__{path}", data=data, headers=AGENT), timeout=5)
+
+
+def download():
+    with fetch(f"down?bytes={MOST}") as response:
+        start, got = time.monotonic(), 0
+        while time.monotonic() - start < TEST_S and (chunk := response.read(len(CHUNK))):
+            got += len(chunk)
+        return got * 8 / (time.monotonic() - start) / 1e6
+
+
+def upload():
+    start, sent = time.monotonic(), [0]
+
+    def body():
+        while time.monotonic() - start < TEST_S and sent[0] < MOST:
+            sent[0] += len(CHUNK)
+            yield CHUNK
+
+    fetch("up", body()).read()
+    return sent[0] * 8 / (time.monotonic() - start) / 1e6
+
+
+def mbps(value):
+    return f"{value:.0f}" if value >= 100 else f"{value:.1f}"
+
+
+def tile(name):
+    value = label("—", "speed", valign=Gtk.Align.BASELINE)
+    row = Gtk.Box(spacing=int(4 * U))
+    row.append(value)
+    row.append(label("Mbps", "unit", valign=Gtk.Align.BASELINE))
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=int(4 * U), css_classes=["tile"], hexpand=True)
+    box.append(label(name, "key"))
+    box.append(row)
+    return box, value
+
+
 class Wifi(App):
     name = "Wifi"
     css = CSS
@@ -63,6 +129,7 @@ class Wifi(App):
         self.nm = NM.Client.new(None)
         self.dev = next(d for d in self.nm.get_devices() if d.get_device_type() == NM.DeviceType.WIFI)
         self.rows, self.at, self.joining, self.failed, self.forgetting, self.timer, self.pending = [], None, None, set(), None, 0, 0
+        self.speed, self.testing, self.speed_calls = None, False, []
         self.switch = Gtk.Switch(valign=Gtk.Align.CENTER, active=self.nm.wireless_get_enabled())
         self.switch.connect("state-set", lambda _, on: self.radio(on) or True)
         top = Gtk.Box(css_classes=["top"])
@@ -83,11 +150,21 @@ class Wifi(App):
         self.facts = Gtk.Grid(css_classes=["card"], column_homogeneous=True)
         gone = Gtk.Button(label="Disconnect", css_classes=["action"])
         gone.connect("clicked", lambda _: self.disconnect())
+        tiles = Gtk.Box(spacing=int(16 * U), homogeneous=True, css_classes=["tiles"])
+        (down, self.down), (up, self.up) = tile("↓ Download"), tile("↑ Upload")
+        tiles.append(down)
+        tiles.append(up)
+        self.latency = label("", "unit", hexpand=True)
+        self.retest = Gtk.Button(css_classes=["retest"])
+        self.retest.connect("clicked", lambda _: self.test())
+        speed = Gtk.Box(css_classes=["latency"])
+        speed.append(self.latency)
+        speed.append(self.retest)
         details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["top"])
         head.append(self.title)
         head.append(self.condition)
-        for widget in (head, self.facts, gone):
+        for widget in (head, tiles, speed, self.facts, gone):
             details.append(widget)
 
         self.join_title = label("", "heading", ellipsize=Pango.EllipsizeMode.END)
@@ -192,7 +269,7 @@ class Wifi(App):
     def hints(self):
         page = self.pages.get_visible_child_name()
         if page == "details":
-            return self.hint(hold="network-wireless-offline-symbolic", confirm="1")
+            return self.hint(tap="" if self.testing else "network-transmit-receive-symbolic", hold="network-wireless-offline-symbolic", confirm="1", **{"class": "loading" if self.testing else ""})
         if page == "join":
             return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic")
         on = self.nm.wireless_get_enabled()
@@ -210,6 +287,8 @@ class Wifi(App):
         if page == "details":
             if gesture == "hold":
                 self.disconnect()
+            elif gesture == "tap":
+                self.test()
         elif page == "join":
             if gesture in ("tap", "down"):
                 self.password.grab_focus()
@@ -304,6 +383,56 @@ class Wifi(App):
         for i, (key, value) in enumerate(facts):
             self.facts.attach(label(key, "key"), 0, i, 1, 1)
             self.facts.attach(Gtk.Label(label=value, xalign=1, css_classes=["value"]), 1, i, 1, 1)
+        result = self.speed if self.speed and self.speed[0] == ssid_of(ap) else None
+        self.down.set_label(mbps(result[2]) if result else "—")
+        self.up.set_label(mbps(result[3]) if result else "—")
+        self.latency.set_label("Testing…" if self.testing else f"Latency {result[1]:.0f} ms" if result else "Tap the Pad to test speed")
+        self.retest.set_label("Test again" if result else "Test speed")
+        self.retest.set_visible(not self.testing)
+
+    def connected(self):
+        ap = self.dev.get_active_access_point()
+        return ssid_of(ap) if ap and self.dev.get_state() == NM.DeviceState.ACTIVATED else None
+
+    def test(self, call_id=None):
+        if call_id:
+            self.speed_calls.append(call_id)
+        if self.testing or not self.connected():
+            return
+        self.testing = self.connected()
+        log(f"speed test {self.testing}")
+        threading.Thread(target=self.measure, daemon=True).start()
+        self.show_details()
+        self.hints()
+
+    def measure(self):
+        try:
+            result = (latency(), download(), upload())
+        except Exception as e:
+            log(f"speed test failed {e}")
+            result = None
+        GLib.idle_add(self.measured, result)
+
+    def measured(self, result):
+        ssid, self.testing = self.testing, False
+        if result:
+            self.speed = (ssid, *result)
+            log(f"speed {self.speed}")
+        text = f"Download {mbps(result[1])} Mbps, upload {mbps(result[2])} Mbps, latency {result[0]:.0f} ms" if result else "The speed test couldn't reach the internet"
+        for call_id in self.speed_calls:
+            self.answer(call_id, text)
+        self.speed_calls = []
+        if self.pages.get_visible_child_name() == "details":
+            self.show_details()
+        self.hints()
+        return False
+
+    def tool_speed_test(self, call_id):
+        if not self.connected():
+            return "Not connected to Wi-Fi"
+        self.show_details()
+        self.go("details")
+        self.test(call_id)
 
     def tool_wifi_status(self, call_id):
         if not self.nm.wireless_get_enabled():

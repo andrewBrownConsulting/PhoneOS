@@ -20,4 +20,3 @@ Things we want but have not built, newest first. Each says why it waits.
 - **Keyboard:** the suggestion bar, the enlarged key above the thumb, hold space to move the cursor.
 - **Notes:** folders, pinned notes, checklists.
 - **Music:** remember the queue across restarts.
-- **Wi-Fi:** the speed test from the mockup.

@@ -52,6 +52,16 @@
     "properties": {},
     "required": []
    }
+  },
+  {
+   "name": "speed_test",
+   "description": "Test the Wi-Fi speed: download and upload in Mbps and latency in ms.",
+   "parameters": {
+    "type": "object",
+    "properties": {},
+    "required": []
+   },
+   "open": true
   }
  ]
 }
