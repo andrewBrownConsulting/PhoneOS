@@ -13,7 +13,7 @@ BAR = int(36 * U)
 CONFIRM_S = 1.0
 SPIN_S, TAIL, SEGMENTS = 1.2, 0.35, 24
 TAP_WAIT_MS = 250
-WHEEL_START, WHEEL_STEP, WHEEL_FAST, SEGMENT = math.radians(150), math.radians(30), math.radians(360), 6 * U
+WHEEL_START, WHEEL_STEP, WHEEL_FAST, SEGMENT, DECIDE = math.radians(25), math.radians(30), math.radians(360), 6 * U, 60 * U
 WHEEL_PAUSE, WHEEL_RAMP_S, WHEEL_MOST, WHEEL_DRAGS, SHARP, SMOOTH = 0.35, 5, 250, 6, math.radians(90), 0.35
 DEFAULT = {"up": "go-previous-symbolic"}
 HINTS = ("up", "down", "left", "right", "tap", "hold")
@@ -177,7 +177,7 @@ class Pad:
     def begin(self, gesture, x, y):
         self.stop_glide()
         self.x, self.y, self.rest, self.mode, self.trail = x, y, None, None, []
-        self.turn, self.heading, self.anchor, self.sharp = 0.0, None, (0.0, 0.0), False
+        self.turn, self.heading, self.anchor, self.sharp, self.path = 0.0, None, (0.0, 0.0), False, 0.0
         self.second = bool(self.tapper)
         if self.tapper:
             GLib.source_remove(self.tapper)
@@ -268,7 +268,7 @@ class Pad:
         if self.mode in ("zoom", "pan"):
             w, h = self.win.get_width(), self.win.get_height()
             return self.send(f"zoom:{-dy / h:.4f}" if self.mode == "zoom" else f"pan:{dx:.1f}:{dy:.1f}")
-        if self.mode in (None, "swipe", "drag", "navigate") and self.turning(dx, dy) and abs(self.turn) >= WHEEL_START and self.mode:
+        if self.mode in (None, "swipe", "drag") and self.turning(dx, dy) and self.mode and self.path <= DECIDE and abs(self.turn) >= WHEEL_START:
             return self.start_wheel()
         if self.mode == "navigate":
             x, y = self.x + dx, self.y + dy
@@ -293,7 +293,8 @@ class Pad:
         elif self.mode == "drag":
             now = time.monotonic()
             self.trail = [s for s in self.trail if now - s[0] < TRAIL] + [(now, dx, dy)]
-            self.travel(dx, dy)
+            if self.path > DECIDE:
+                self.travel(dx, dy)
         elif (moved := math.hypot(dx, dy)) > MOVE:
             self.stop_timer()
             if self.second:
@@ -356,6 +357,7 @@ class Pad:
         ax, ay = self.anchor
         if math.hypot(dx - ax, dy - ay) < SEGMENT:
             return False
+        self.path += math.hypot(dx - ax, dy - ay)
         heading = math.atan2(dy - ay, dx - ax)
         change = (heading - self.heading + math.pi) % (2 * math.pi) - math.pi if self.heading is not None else 0.0
         self.sharp = abs(change) > SHARP

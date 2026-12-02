@@ -23,8 +23,9 @@ the least code possible. No code comments.
   `pad-state` action (a{ss}: up, down, left, right, tap, hold, label, class, edges, confirm, navigate, slide, wheel, zoom, pan, edgetaps: edge taps on the left/right arrive as tap-left / tap-right instead of left / right). class: rec (red,
   Camera), listen (amber, Alfred hearing you), loading (green, a fading line spins round the border). navigate (menus): a
   hold sends navigate, thumb movement sends drag steps, lifting sends navigate-end (taken as tap). slide: horizontal
-  drags stream slide:<fraction> and slide-end:<fraction>:<speed> ("slow": only slow drags, quick swipes stay swipes). Wheel (universal): circling
-  the thumb on the Pad (150° of turning) becomes a wheel; every 30° is a step, more when spinning fast; clockwise
+  drags stream slide:<fraction> and slide-end:<fraction>:<speed> ("slow": only slow drags, quick swipes stay swipes). Wheel (universal): a touch that
+  starts by circling (25° of turning within its first 60 units, before it has sent anything) is a wheel; gestures never
+  change kind mid-way (a drag, swipe or navigate that later circles stays what it was); every 30° is a step, more when spinning fast; clockwise
   sends drag-down, anticlockwise drag-up (a few per notch at most), or wheel-next:<count> / wheel-prev:<count> if
   the app sets wheel; the count grows with spin speed squared and doubles each second of spinning one way (up to
   250 a notch; a pause or reversal resets it); lifting sends drag-end.
