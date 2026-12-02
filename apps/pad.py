@@ -14,7 +14,7 @@ CONFIRM_S = 1.0
 SPIN_S, TAIL, SEGMENTS = 1.2, 0.35, 24
 TAP_WAIT_MS = 250
 WHEEL_START, WHEEL_STEP, WHEEL_FAST, SEGMENT = math.radians(150), math.radians(30), math.radians(360), 6 * U
-WHEEL_PAUSE, WHEEL_RAMP_S, WHEEL_MOST, WHEEL_DRAGS = 0.35, 5, 250, 6
+WHEEL_PAUSE, WHEEL_RAMP_S, WHEEL_MOST, WHEEL_DRAGS, SHARP, SMOOTH = 0.35, 5, 250, 6, math.radians(90), 0.35
 DEFAULT = {"up": "go-previous-symbolic"}
 HINTS = ("up", "down", "left", "right", "tap", "hold")
 CSS = f"""
@@ -177,7 +177,7 @@ class Pad:
     def begin(self, gesture, x, y):
         self.stop_glide()
         self.x, self.y, self.rest, self.mode, self.trail = x, y, None, None, []
-        self.turn, self.heading, self.anchor = 0.0, None, (0.0, 0.0)
+        self.turn, self.heading, self.anchor, self.sharp = 0.0, None, (0.0, 0.0), False
         self.second = bool(self.tapper)
         if self.tapper:
             GLib.source_remove(self.tapper)
@@ -357,29 +357,36 @@ class Pad:
         if math.hypot(dx - ax, dy - ay) < SEGMENT:
             return False
         heading = math.atan2(dy - ay, dx - ax)
-        if self.heading is not None:
-            self.turn += (heading - self.heading + math.pi) % (2 * math.pi) - math.pi
+        change = (heading - self.heading + math.pi) % (2 * math.pi) - math.pi if self.heading is not None else 0.0
+        self.sharp = abs(change) > SHARP
+        if not self.sharp:
+            self.turn += change
         self.heading, self.anchor = heading, (dx, dy)
         return True
 
     def start_wheel(self):
         log(f"wheel from {self.mode}")
         self.stop_timer()
-        self.mode, self.wheel_base, self.wheel_at, self.wheel_dir = "wheel", self.turn, time.monotonic(), 0
+        self.mode, self.wheel_base, self.wheel_at, self.wheel_dir, self.wheel_rate = "wheel", self.turn, time.monotonic(), 0, 0.0
         self.pad.add_css_class("glide")
         self.ring.queue_draw()
 
     def wheel(self, dx, dy):
         if not self.turning(dx, dy):
             return
+        if self.sharp:
+            self.wheel_base, self.wheel_at, self.wheel_dir, self.wheel_rate = self.turn, time.monotonic(), 0, 0.0
+            return
         steps = int((self.turn - self.wheel_base) / WHEEL_STEP)
         if steps:
             now, way = time.monotonic(), 1 if steps > 0 else -1
-            if way != self.wheel_dir or now - self.wheel_at > WHEEL_PAUSE:
-                self.wheel_dir, self.wheel_run = way, now
+            fresh = way != self.wheel_dir or now - self.wheel_at > WHEEL_PAUSE
+            if fresh:
+                self.wheel_dir, self.wheel_run, self.wheel_rate = way, now, 0.0
             rate = abs(steps) * WHEEL_STEP / max(now - self.wheel_at, 0.001)
+            self.wheel_rate = rate if not self.wheel_rate else self.wheel_rate + SMOOTH * (rate - self.wheel_rate)
             self.wheel_base, self.wheel_at = self.wheel_base + steps * WHEEL_STEP, now
-            boost = (1 + (rate / WHEEL_FAST) ** 2) * 2 ** min(now - self.wheel_run, WHEEL_RAMP_S)
+            boost = 1 if fresh else (1 + (self.wheel_rate / WHEEL_FAST) ** 2) * 2 ** min(now - self.wheel_run, WHEEL_RAMP_S)
             count = abs(steps) * int(min(boost, WHEEL_MOST))
             if self.state.get("wheel"):
                 self.send(f"wheel-{'next' if way > 0 else 'prev'}:{count}")

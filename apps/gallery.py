@@ -22,7 +22,8 @@ gi.require_version("GdkPixbuf", "2.0")
 from phoneos import SCREEN, U, App, log, open_app
 from gi.repository import Gdk, GdkPixbuf, GLib, Graphene, Gsk, Gst, Gtk
 
-PAD_ZOOM, PAD_PAN = 3.0, 2.0
+PAD_ZOOM, PAD_PAN, MAX_ZOOM, SHARPEN = 3.0, 2.0, 1000, 2.0
+SIZES = ("thumbnail", "preview", "fullsize")
 HOME = Path.home()
 CACHE = HOME / ".cache/phoneos/gallery"
 CACHE_CAP = 512 << 20
@@ -218,7 +219,7 @@ class Loader:
             GLib.idle_add(self.finish, (item.key, size), tex)
 
     def finish(self, key, tex):
-        if tex:
+        if tex and key[1] != "fullsize":
             self.mem[key] = tex
             while len(self.mem) > 400:
                 self.mem.popitem(last=False)
@@ -227,7 +228,7 @@ class Loader:
                 done(tex)
 
     def load(self, item, size):
-        if item.path and not item.video and size == "preview":
+        if item.path and not item.video and size in ("preview", "fullsize"):
             return Gdk.Texture.new_from_filename(str(item.path))
         file = CACHE / f"{hashlib.md5(item.key.encode()).hexdigest()}.{size}"
         if item.video and item.path:
@@ -239,7 +240,7 @@ class Loader:
             return Gdk.Texture.new_from_filename(str(file))
         part = file.with_suffix(".part" + str(threading.get_ident()))
         if not item.path:
-            part.write_bytes(self.immich.get(f"/assets/{item.key}/thumbnail?size={size}"))
+            part.write_bytes(self.immich.get(f"/assets/{item.key}/thumbnail?size={size}", timeout=60))
         elif item.video:
             item.seconds = poster(item.path, part, 360 if size == "thumbnail" else 1080)
             file.with_suffix(".dur").write_text(str(item.seconds))
@@ -251,7 +252,7 @@ class Loader:
         return Gdk.Texture.new_from_filename(str(file))
 
     def trim(self):
-        files = sorted((f.stat().st_mtime, f.stat().st_size, f) for f in CACHE.iterdir() if f.suffix in (".thumbnail", ".preview"))
+        files = sorted((f.stat().st_mtime, f.stat().st_size, f) for f in CACHE.iterdir() if f.suffix in (".thumbnail", ".preview", ".fullsize"))
         total = sum(size for _, size, _ in files)
         for _, size, f in files:
             if total <= CACHE_CAP:
@@ -317,7 +318,7 @@ class Pager(Gtk.Widget):
         self.app.photo_changed(self.item())
 
     def loaded(self, key, size, tex):
-        if key in self.tex and (size == "preview" or self.sizes.get(key) != "preview"):
+        if key in self.tex and SIZES.index(size) >= SIZES.index(self.sizes.get(key, "thumbnail")):
             self.tex[key], self.sizes[key] = tex, size
             self.queue_draw()
 
@@ -414,13 +415,20 @@ class Pager(Gtk.Widget):
             return self.animate(self.app.hints, zoom=1.0, px=0.0, py=0.0)
         px, py = self.clamp(2.5, (W / 2 - x) * 1.5, (H / 2 - y) * 1.5)
         self.animate(self.app.hints, zoom=2.5, px=px, py=py)
+        self.sharpen(2.5)
+
+    def sharpen(self, zoom=None):
+        item = self.item()
+        if item and (zoom or self.zoom) > SHARPEN and self.sizes.get(item.key) != "fullsize" and not item.video and not item.path:
+            self.app.loader.get(item, "fullsize", lambda t, key=item.key: self.loaded(key, "fullsize", t), lambda key=item.key: self.item() is not None and self.item().key == key)
 
     def pad_zoom(self, fraction):
         if self.pad_from is None:
             self.settle()
             self.pad_from = (self.zoom, self.px, self.py)
         z0, px0, py0 = self.pad_from
-        self.zoom = min(max(z0 * math.exp(fraction * PAD_ZOOM), 1.0), 6)
+        self.zoom = min(max(z0 * math.exp(fraction * PAD_ZOOM), 1.0), MAX_ZOOM)
+        self.sharpen()
         self.px, self.py = self.clamp(self.zoom, px0 * self.zoom / z0, py0 * self.zoom / z0)
         self.queue_draw()
 
@@ -444,7 +452,8 @@ class Pager(Gtk.Widget):
         self.dx = self.dy = 0.0
 
     def pinch(self, g, scale):
-        self.zoom = min(max(self.z0 * scale, 0.7), 6)
+        self.zoom = min(max(self.z0 * scale, 0.7), MAX_ZOOM)
+        self.sharpen()
         _, cx, cy = g.get_bounding_box_center()
         self.px, self.py = self.clamp(self.zoom, cx - self.get_width() / 2 - self.q[0] * self.zoom, cy - self.get_height() / 2 - self.q[1] * self.zoom)
         self.queue_draw()
