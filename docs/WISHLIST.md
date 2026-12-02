@@ -9,7 +9,7 @@ Things we want but have not built, newest first. Each says why it waits.
   prepare) or a kernel with it.
 - **Voice self-training:** a "forget my recordings" option (the clips live on the home server), and a GPU there
   to make the nightly training and the 4B model fast.
-- **Alfred:** Gallery tools; duck the music while Alfred speaks.
+- **Alfred:** duck the music while Alfred speaks; deleting a photo from Gallery (it has no delete-with-undo yet).
 - **Microphone after a bad boot:** on boots where SLIMbus logs "QMI wait timeout" every microphone records
   silence until a reboot (not every time: the 2 Dec 02:37 boot logged it and the mics worked). Detect it and
   recover, or find the kernel fix.

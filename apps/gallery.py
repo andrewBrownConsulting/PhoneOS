@@ -1,14 +1,16 @@
+import bisect
 import hashlib
 import json
 import math
 import queue
+import re
 import sys
 import threading
 import time
 import urllib.request
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import gi
@@ -32,6 +34,9 @@ ALBUM = int((SCREEN.width - 64 * U) / 2)
 NONE = Gtk.INVALID_LIST_POSITION
 SEGMENTS = ["Years", "Months", "All Photos"]
 MOVES = {"drag-left": (0, -1), "drag-right": (0, 1), "drag-up": (-1, 0), "drag-down": (1, 0)}
+WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+SPANS = {"day": 1, "week": 7, "month": 30, "year": 365}
+FORMATS = ["%Y-%m-%d", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y", "%d/%m/%Y", "%B %Y", "%b %Y"]
 POSTER = 'filesrc location="{src}" ! decodebin ! videoconvert ! videoscale ! video/x-raw,width={w},pixel-aspect-ratio=1/1 ! jpegenc snapshot=true ! filesink location="{out}"'
 CSS = f"""
 gridview {{ background: #0f0f14; }}
@@ -73,6 +78,31 @@ def box(children, **props):
 def clock(seconds):
     s = int(seconds or 0)
     return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def day_of(text):
+    t = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", re.sub(r"^(on|last|this|the)\s+|,", "", text.strip().casefold())).strip()
+    today = date.today()
+    if t in ("", "today", "now"):
+        return today
+    if t == "yesterday":
+        return today - timedelta(days=1)
+    if t in WEEKDAYS:
+        return today - timedelta(days=(today.weekday() - WEEKDAYS.index(t) - 1) % 7 + 1)
+    if m := re.fullmatch(r"(\d+|an?) (day|week|month|year)s? ago", t):
+        return today - timedelta(days=(1 if m[1] in ("a", "an") else int(m[1])) * SPANS[m[2]])
+    for fmt in FORMATS:
+        try:
+            return datetime.strptime(t, fmt).date()
+        except ValueError:
+            pass
+    for fmt in ("%d %B", "%d %b", "%B %d", "%b %d"):
+        try:
+            day = datetime.strptime(f"{t} {today.year}", f"{fmt} %Y").date()
+            return day if day <= today else day.replace(year=today.year - 1)
+        except ValueError:
+            pass
+    return None
 
 
 def immich_seconds(text):
@@ -790,6 +820,46 @@ class Gallery(App):
         elif name == "albums":
             hints.update(left="image-x-generic-symbolic")
         self.hint(**hints)
+
+    def show_item(self, n):
+        self.tabs["Library"].set_active(True)
+        self.seg_buttons["All Photos"].set_active(True)
+        self.came_from = "All Photos"
+        self.pager.show(list(range(len(self.items))), n)
+        self.pages.set_visible_child_name("photo")
+        self.hints()
+
+    def tool_show_latest_photo(self, call_id):
+        self.rebuild()
+        if not self.items:
+            return "There are no photos"
+        self.show_item(len(self.items) - 1)
+        return f"Your latest {'video' if self.items[-1].video else 'photo'}, from {datetime.fromisoformat(self.items[-1].when):%-d %B %Y at %H:%M}"
+
+    def tool_count_photos(self, call_id):
+        self.rebuild()
+        videos = sum(i.video for i in self.items)
+        mine = sum(bool(i.path) for i in self.items)
+        return f"{len(self.items) - videos:,} photos and {videos:,} videos, {mine:,} of them on this phone"
+
+    def tool_show_photo_from(self, call_id, day=""):
+        wanted = day_of(day)
+        if not wanted:
+            return f"I don't know which day {day} is"
+        self.rebuild()
+        if not self.items:
+            return "There are no photos"
+        whens = [i.when[:10] for i in self.items]
+        at = bisect.bisect_left(whens, wanted.isoformat())
+        same = bisect.bisect_right(whens, wanted.isoformat()) - at
+        if not same:
+            near = [n for n in (at - 1, at) if 0 <= n < len(whens)]
+            at = min(near, key=lambda n: abs((date.fromisoformat(whens[n]) - wanted).days))
+        self.show_item(at)
+        shown = f"{date.fromisoformat(whens[at]):%A %-d %B %Y}"
+        if same:
+            return f"The first of {same} from {shown}" if same > 1 else f"The one from {shown}"
+        return f"Nothing from {wanted:%-d %B %Y}; the nearest is from {shown}"
 
     def shown(self, active):
         if active and self.items:
