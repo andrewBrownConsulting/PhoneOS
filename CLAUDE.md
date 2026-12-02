@@ -28,8 +28,9 @@ the least code possible. No code comments.
   over the first 30 units of movement (swipes above 0.35 units/ms; measured on Andy's thumb: swipes 1.5-2.5,
   scrolls 0.02-0.09), and a swipe stays a swipe. slide: horizontal
   drags stream slide:<fraction> and slide-end:<fraction>:<speed> ("slow": only slow drags, quick swipes stay swipes). Wheel: on screens with navigate or
-  wheel, resting the thumb 250 ms arms the wheel (the bezel appears) and circling then turns it; lifting without
-  circling is a tap; a touch that moves before 250 ms is a drag or swipe and never becomes a wheel; every 30° is a step, more when spinning fast; clockwise
+  wheel, a touch that stays inside a deadzone round where it landed (20 units) becomes the wheel, after resting 250 ms
+  or as soon as it circles inside the zone (path over 1.5x the zone); leaving the zone first makes it a scroll or
+  swipe, never a wheel; lifting without circling is a tap; tunable in Settings > Gestures (~/.config/phoneos/gestures.json); every 30° is a step, more when spinning fast; clockwise
   sends drag-down, anticlockwise drag-up (a few per notch at most), or wheel-next:<count> / wheel-prev:<count> if
   the app sets wheel; the count grows with spin speed squared and doubles each second of spinning one way (up to
   250 a notch; a pause or reversal resets it); lifting sends drag-end.

@@ -1,5 +1,6 @@
 import json
 import math
+from pathlib import Path
 import subprocess
 import time
 
@@ -7,13 +8,16 @@ from phoneos import SCREEN, U, band, log, open_app, style
 
 from gi.repository import Gio, GLib, Gtk
 
-HOLD_MS, STILL, MOVE, EDGE, NOTCH, FAST, DECIDE = 400, 3 * U, 12 * U, 52 * U, 26 * U, 0.35 * U, 30 * U
+STILL, MOVE, EDGE, NOTCH = 3 * U, 12 * U, 52 * U, 26 * U
+TUNING = Path.home() / ".config/phoneos/gestures.json"
+REPORT = Path.home() / ".cache/phoneos/last-gesture"
+TUNE = {"swipe_speed": 0.35, "decide": 30, "wheel_arm_ms": 250, "hold_ms": 400, "wheel_step": 30, "deadzone": 20}
 DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
 BAR = int(36 * U)
 CONFIRM_S = 1.0
 SPIN_S, TAIL, SEGMENTS = 1.2, 0.35, 24
 TAP_WAIT_MS = 250
-WHEEL_ARM_MS, WHEEL_STEP, WHEEL_FAST, SEGMENT = 250, math.radians(30), math.radians(360), 6 * U
+WHEEL_FAST, SEGMENT = math.radians(360), 6 * U
 WHEEL_PAUSE, WHEEL_RAMP_S, WHEEL_MOST, WHEEL_DRAGS, SHARP, SMOOTH = 0.35, 5, 250, 6, math.radians(90), 0.35
 DEFAULT = {"up": "go-previous-symbolic"}
 HINTS = ("up", "down", "left", "right", "tap", "hold")
@@ -86,7 +90,10 @@ class Pad:
         drag.connect("drag-end", self.end)
         self.win.add_controller(drag)
         self.group, self.timer, self.glider, self.filler, self.spinner, self.tapper = None, 0, 0, 0, 0, 0
-        self.mode, self.turn, self.dial_turn = None, 0.0, 0.0
+        self.mode, self.turn, self.dial_turn, self.speed = None, 0.0, 0.0, 0.0
+        self.tune()
+        self.tuning = Gio.File.new_for_path(str(TUNING)).monitor_file(Gio.FileMonitorFlags.NONE, None)
+        self.tuning.connect("changed", self.tune)
         self.show({})
         events = Gio.Subprocess.new(["swaymsg", "-m", "-t", "subscribe", '["window"]'], Gio.SubprocessFlags.STDOUT_PIPE)
         self.events = Gio.DataInputStream.new(events.get_stdout_pipe())
@@ -167,6 +174,10 @@ class Pad:
 
     def send(self, gesture):
         log(f"send {gesture}")
+        if self.state.get("test") and gesture != "home":
+            if self.mode in (None, "hold") and not gesture.startswith(("drag", "wheel", "slide", "pan", "zoom")):
+                self.report(gesture)
+            return
         if self.summon:
             what = "cancel" if gesture == "back" else "dismiss"
             return self.bus.call("org.phoneos.Alfred", "/org/phoneos/Alfred", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("summon", [GLib.Variant("s", what)], {})), None, 0, -1, None, None)
@@ -178,17 +189,19 @@ class Pad:
     def begin(self, gesture, x, y):
         self.stop_glide()
         self.x, self.y, self.rest, self.mode, self.trail = x, y, None, None, []
-        self.turn, self.heading, self.anchor, self.sharp = 0.0, None, (0.0, 0.0), False
+        self.turn, self.heading, self.anchor, self.sharp, self.path = 0.0, None, (0.0, 0.0), False, 0.0
+        self.wheelable = bool(self.state.get("navigate") or self.state.get("wheel"))
         self.second = bool(self.tapper)
         if self.tapper:
             GLib.source_remove(self.tapper)
             self.tapper = 0
         self.bottom = y > self.win.get_height() - EDGE
         wheel = self.state.get("navigate") or self.state.get("wheel")
-        self.timer = GLib.timeout_add(WHEEL_ARM_MS, self.start_wheel) if wheel else GLib.timeout_add(HOLD_MS, self.held)
+        self.timer = GLib.timeout_add(TUNE["wheel_arm_ms"], self.start_wheel) if wheel else GLib.timeout_add(TUNE["hold_ms"], self.held)
 
     def held(self):
         self.timer, self.mode, self.inside = 0, "hold", True
+        self.report(f"hold after {TUNE['hold_ms']} ms")
         if self.state.get("confirm"):
             self.mode, self.confirm_at = "confirm", time.monotonic()
             self.filler = self.win.add_tick_callback(lambda *_: self.fill())
@@ -222,11 +235,13 @@ class Pad:
             cr.set_line_width(14 * U)
             cr.arc(cx, cy, radius, 0, 2 * math.pi)
             cr.stroke()
-            for k in range(60):
-                a = spin + k * math.pi / 30 - math.pi / 2
-                inner = radius - (6 if k % 5 else 9) * U
-                cr.set_line_width((2 if k % 5 else 3) * U)
-                cr.set_source_rgba(0.541, 0.541, 0.627, 0.5 if k % 5 else 0.9)
+            step = math.radians(TUNE["wheel_step"])
+            ticks = [(k * math.pi / 30, False) for k in range(60)] + [(k * step, True) for k in range(int(2 * math.pi / step))]
+            for angle, major in ticks:
+                a = spin + angle - math.pi / 2
+                inner = radius - (9 if major else 6) * U
+                cr.set_line_width((3 if major else 2) * U)
+                cr.set_source_rgba(0.541, 0.541, 0.627, 0.9 if major else 0.5)
                 cr.move_to(cx + inner * math.cos(a), cy + inner * math.sin(a))
                 cr.line_to(cx + (radius + 6 * U) * math.cos(a), cy + (radius + 6 * U) * math.sin(a))
                 cr.stroke()
@@ -306,6 +321,13 @@ class Pad:
             now = time.monotonic()
             self.trail = [s for s in self.trail if now - s[0] < TRAIL] + [(now, dx, dy)]
             self.travel(dx, dy)
+        elif self.wheelable and self.mode is None and math.hypot(dx, dy) <= TUNE["deadzone"] * U:
+            if math.hypot(dx, dy) < STILL or not self.rest:
+                self.rest = time.monotonic(), math.hypot(dx, dy)
+            self.turning(dx, dy)
+            if self.path > 1.5 * TUNE["deadzone"] * U:
+                self.stop_timer()
+                self.start_wheel()
         elif (moved := math.hypot(dx, dy)) > MOVE:
             self.stop_timer()
             if self.second:
@@ -321,13 +343,14 @@ class Pad:
             if slide == "1" and abs(dx) > abs(dy):
                 self.mode = "slide"
                 return
-            if moved < DECIDE:
+            if moved < TUNE["decide"] * U:
                 return
             fast = self.fast(moved)
             if slide and abs(dx) > abs(dy) and not fast:
                 self.mode = "slide"
                 return
             self.mode, self.origin = "swipe" if fast else "drag", [0.0, 0.0]
+            self.report(f"{'swipe ' + direction(dx, dy) if fast else 'scroll'} · {self.speed:.2f} units/ms (swipe above {TUNE['swipe_speed']:.2f})")
             if self.mode == "drag":
                 self.travel(dx, dy)
         elif moved < STILL or not self.rest:
@@ -358,9 +381,13 @@ class Pad:
             self.fling(dx, dy)
         elif self.mode in ("zoom", "pan"):
             self.send(f"{self.mode}-end")
-        elif self.mode == "swipe" or (self.mode is None and math.hypot(dx, dy) > MOVE and self.fast(math.hypot(dx, dy))):
+        elif self.mode is None and math.hypot(dx, dy) > MOVE and self.fast(math.hypot(dx, dy)):
+            self.send(direction(dx, dy))
+            self.report(f"short swipe {direction(dx, dy)} · {self.speed:.2f} units/ms")
+        elif self.mode == "swipe":
             self.send(direction(dx, dy))
         elif self.mode is None and math.hypot(dx, dy) > MOVE:
+            self.report(f"short scroll · {self.speed:.2f} units/ms")
             self.send("drag-end")
         elif self.edge() == "tap" and self.state.get("zoom") and not self.second:
             self.tapper = GLib.timeout_add(TAP_WAIT_MS, self.tapped)
@@ -368,7 +395,19 @@ class Pad:
             self.send(self.edge())
 
     def fast(self, moved):
-        return not self.rest or moved - self.rest[1] > FAST * (time.monotonic() - self.rest[0]) * 1000
+        speed = (moved - self.rest[1]) / max((time.monotonic() - self.rest[0]) * 1000, 1) / U if self.rest else 99
+        self.speed = speed
+        return speed > TUNE["swipe_speed"]
+
+    def report(self, text):
+        REPORT.parent.mkdir(parents=True, exist_ok=True)
+        REPORT.write_text(f"{time.monotonic():.3f} {text}")
+
+    def tune(self, *_):
+        try:
+            TUNE.update(json.loads(TUNING.read_text()))
+        except (OSError, ValueError):
+            pass
 
     def tapped(self):
         self.tapper = 0
@@ -379,6 +418,7 @@ class Pad:
         ax, ay = self.anchor
         if math.hypot(dx - ax, dy - ay) < SEGMENT:
             return False
+        self.path += math.hypot(dx - ax, dy - ay)
         heading = math.atan2(dy - ay, dx - ax)
         change = (heading - self.heading + math.pi) % (2 * math.pi) - math.pi if self.heading is not None else 0.0
         self.sharp = abs(change) > SHARP
@@ -389,6 +429,7 @@ class Pad:
 
     def start_wheel(self):
         log("wheel armed")
+        self.report(f"wheel armed after {TUNE['wheel_arm_ms']} ms")
         self.timer, self.wheeled = 0, False
         self.mode, self.wheel_base, self.wheel_at, self.wheel_dir, self.wheel_rate = "wheel", self.turn, time.monotonic(), 0, 0.0
         self.dial_turn = self.turn
@@ -402,18 +443,20 @@ class Pad:
         if self.sharp:
             self.wheel_base, self.wheel_at, self.wheel_dir, self.wheel_rate = self.turn, time.monotonic(), 0, 0.0
             return
-        steps = int((self.turn - self.wheel_base) / WHEEL_STEP)
+        step = math.radians(TUNE["wheel_step"])
+        steps = int((self.turn - self.wheel_base) / step)
         if steps:
             now, way = time.monotonic(), 1 if steps > 0 else -1
             fresh = way != self.wheel_dir or now - self.wheel_at > WHEEL_PAUSE
             if fresh:
                 self.wheel_dir, self.wheel_run, self.wheel_rate = way, now, 0.0
-            rate = abs(steps) * WHEEL_STEP / max(now - self.wheel_at, 0.001)
+            rate = abs(steps) * step / max(now - self.wheel_at, 0.001)
             self.wheel_rate = rate if not self.wheel_rate else self.wheel_rate + SMOOTH * (rate - self.wheel_rate)
-            self.wheel_base, self.wheel_at = self.wheel_base + steps * WHEEL_STEP, now
+            self.wheel_base, self.wheel_at = self.wheel_base + steps * step, now
             boost = 1 if fresh else (1 + (self.wheel_rate / WHEEL_FAST) ** 2) * 2 ** min(now - self.wheel_run, WHEEL_RAMP_S)
             count = abs(steps) * int(min(boost, WHEEL_MOST))
             self.wheeled = True
+            self.report(f"wheel {'forward' if way > 0 else 'back'} {count}")
             if self.state.get("wheel"):
                 self.send(f"wheel-{'next' if way > 0 else 'prev'}:{count}")
             else:

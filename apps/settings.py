@@ -33,7 +33,12 @@ scale trough {{ min-height: {4 * U}px; background: #2a2a38; }}
 scale highlight {{ background: none; }}
 scale slider {{ min-width: {20 * U}px; min-height: {20 * U}px; background: #ffffff; border-radius: 999px; }}
 """
-MENU = [("voice", "Train my voice"), ("sound", "Sound")]
+MENU = [("voice", "Train my voice"), ("sound", "Sound"), ("gestures", "Gestures")]
+TUNING = Path.home() / ".config/phoneos/gestures.json"
+REPORT = Path.home() / ".cache/phoneos/last-gesture"
+TUNABLE = [("swipe_speed", "Swipe above", 0.1, 2.0, 0.05, "{:.2f} units/ms", 0.35), ("decide", "Decide after", 10, 60, 2, "{:.0f} units", 30),
+           ("wheel_arm_ms", "Wheel arms", 100, 600, 25, "{:.0f} ms", 250), ("hold_ms", "Hold after", 200, 800, 50, "{:.0f} ms", 400),
+           ("wheel_step", "Wheel step", 15, 60, 5, "{:.0f}°", 30), ("deadzone", "Wheel zone", 8, 60, 2, "{:.0f} units", 20)]
 
 
 class Settings(App):
@@ -45,6 +50,7 @@ class Settings(App):
         self.pages.add_named(self.build_menu(), "menu")
         self.pages.add_named(self.build_voice(), "voice")
         self.pages.add_named(self.build_sound(), "sound")
+        self.pages.add_named(self.build_gestures(), "gestures")
         self.go("menu")
         return self.pages
 
@@ -95,9 +101,63 @@ class Settings(App):
             self.values.append(value)
         return box
 
+    def build_gestures(self):
+        saved = json.loads(TUNING.read_text()) if TUNING.exists() else {}
+        self.tuned, self.tune_saver, self.watching, self.seen = {k: saved.get(k, d) for k, *_, d in TUNABLE}, 0, 0, None
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        leave = Gtk.Button(label="‹ Settings", halign=Gtk.Align.START, css_classes=["count"])
+        leave.connect("clicked", lambda _: self.go("menu"))
+        box.append(leave)
+        box.append(Gtk.Label(label="Gestures", xalign=0, css_classes=["heading"]))
+        self.last_move = Gtk.Label(xalign=0, wrap=True, css_classes=["line"], label="Try gestures on the Pad")
+        box.append(Gtk.Label(xalign=0, wrap=True, css_classes=["count"], label="The Pad is a test pad here: nothing happens, it says how it read each move"))
+        box.append(self.last_move)
+        for key, title, low, high, step, shown, _ in TUNABLE:
+            row = Gtk.Box(css_classes=["row", "band"])
+            row.append(Gtk.Label(label=title, xalign=0, width_chars=11, css_classes=["name"]))
+            slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, low, high, step)
+            slider.set_draw_value(False)
+            slider.set_hexpand(True)
+            slider.set_value(self.tuned[key])
+            value = Gtk.Label(xalign=1, width_chars=11, css_classes=["gain"], label=shown.format(self.tuned[key]))
+            slider.connect("value-changed", self.retuned, key, value, shown)
+            row.append(slider)
+            row.append(value)
+            box.append(row)
+        return box
+
+    def retuned(self, slider, key, value, shown):
+        self.tuned[key] = round(slider.get_value(), 2)
+        value.set_label(shown.format(self.tuned[key]))
+        if self.tune_saver:
+            GLib.source_remove(self.tune_saver)
+        self.tune_saver = GLib.timeout_add(300, self.save_tuning)
+
+    def save_tuning(self):
+        self.tune_saver = 0
+        TUNING.parent.mkdir(parents=True, exist_ok=True)
+        TUNING.write_text(json.dumps(self.tuned))
+        log(f"gestures {self.tuned}")
+        return False
+
+    def watch_moves(self):
+        if self.pages.get_visible_child_name() != "gestures":
+            self.watching = 0
+            return False
+        said = REPORT.read_text() if REPORT.exists() else ""
+        if said != self.seen:
+            if self.seen is not None:
+                self.last_move.set_label(said.split(" ", 1)[1] if " " in said else said)
+            self.seen = said
+        return True
+
     def go(self, page):
         self.pages.set_visible_child_name(page)
-        if page == "sound":
+        if page == "gestures":
+            self.hint(test="1", label="Test pad")
+            if not self.watching:
+                self.watching = GLib.timeout_add(250, self.watch_moves)
+        elif page == "sound":
             self.show_output(sound.current())
         elif page == "voice":
             self.show_line("Hold the Pad and read this aloud")
