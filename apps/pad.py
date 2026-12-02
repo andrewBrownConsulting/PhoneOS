@@ -203,18 +203,28 @@ class Pad:
         room = SCREEN.height - SCREEN.height // 3 + 8 * U - 48 * U - 72 * U
         self.scroller = Gtk.ScrolledWindow(child=self.reply, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=int(room))
         sheet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=int(SCREEN.width - 16 * U), css_classes=["sheet"])
-        for widget in (Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["handle", "grip"]), head, self.scroller):
-            sheet.append(widget)
-        self.edge = Gtk.DrawingArea(can_target=False)
-        self.edge.set_draw_func(self.draw_edge)
+        top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        top.append(Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["handle", "grip"]))
+        top.append(head)
+        pull = Gtk.GestureDrag()
+        pull.connect("drag-end", self.pulled_sheet)
+        top.add_controller(pull)
+        sheet.append(top)
+        sheet.append(self.scroller)
+        self.rim = Gtk.DrawingArea(can_target=False)
+        self.rim.set_draw_func(self.draw_edge)
         framed = Gtk.Overlay(child=sheet)
-        framed.add_overlay(self.edge)
+        framed.add_overlay(self.rim)
         self.sheet = band(framed, "bottom", -1, show=False, exclusive=False)
         self.sheet.add_css_class("floating")
         Layer.set_margin(self.sheet, Layer.Edge.BOTTOM, SCREEN.height // 3 - int(8 * U))
         for edge in (Layer.Edge.LEFT, Layer.Edge.RIGHT):
             Layer.set_anchor(self.sheet, edge, False)
         self.draining, self.left = 0, 0
+
+    def pulled_sheet(self, gesture, dx, dy):
+        if dy > MOVE and dy > abs(dx) or math.hypot(dx, dy) < MOVE:
+            self.alfred("dismiss")
 
     def summoned(self, *signal):
         changed = signal[-1].unpack()[2]
@@ -244,7 +254,7 @@ class Pad:
             self.draining = 0
         self.left = 1 if seconds > 0 else 0
         self.ring.queue_draw()
-        self.edge.queue_draw()
+        self.rim.queue_draw()
         if seconds > 0:
             self.drain_end, self.drain_s = time.monotonic() + seconds, seconds
             self.draining = self.ring.add_tick_callback(self.drained)
@@ -252,7 +262,7 @@ class Pad:
     def drained(self, *_):
         self.left = max(self.drain_end - time.monotonic(), 0) / self.drain_s
         self.ring.queue_draw()
-        self.edge.queue_draw()
+        self.rim.queue_draw()
         if self.left:
             return True
         self.draining = 0
@@ -409,7 +419,7 @@ class Pad:
     def outline(self, cr, w, h):
         m, r = 9.5 * U, 30.5 * U
         joined = self.pad.has_css_class("joined")
-        l, t, rt, b = m, m - (self.edge.get_height() if joined else 0), w - m, h - m
+        l, t, rt, b = m, m - (self.rim.get_height() if joined else 0), w - m, h - m
         cr.move_to(w / 2, t)
         cr.arc(rt - r, t + r, r, -math.pi / 2, 0)
         cr.arc(rt - r, b - r, r, 0, math.pi / 2)
