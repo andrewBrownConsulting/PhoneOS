@@ -1,4 +1,6 @@
 import json
+import math
+import re
 import shutil
 import subprocess
 import sys
@@ -26,6 +28,8 @@ CSS = f"""
 .status {{ color: #9a9aa8; font-size: {16 * U}px; margin: 0 {24 * U}px; }}
 .row {{ background: #1c1c26; border-radius: {16 * U}px; padding: {12 * U}px {16 * U}px; margin: {8 * U}px {24 * U}px 0; border: {U}px solid transparent; }}
 .row.highlight {{ border-color: #3b82f6; background: #22222e; }}
+button.row {{ color: #e8e8ee; background: #1c1c26; box-shadow: none; }}
+.move {{ font-size: {20 * U}px; font-weight: 700; margin: {12 * U}px {24 * U}px; }}
 .name {{ font-size: {20 * U}px; }}
 .band {{ padding-top: {4 * U}px; padding-bottom: {4 * U}px; }}
 .gain {{ color: #9a9aa8; font-size: {14 * U}px; }}
@@ -36,6 +40,8 @@ scale slider {{ min-width: {20 * U}px; min-height: {20 * U}px; background: #ffff
 MENU = [("voice", "Train my voice"), ("sound", "Sound"), ("gestures", "Gestures")]
 TUNING = Path.home() / ".config/phoneos/gestures.json"
 REPORT = Path.home() / ".cache/phoneos/last-gesture"
+STEPS = [("swipe", "Swipe up quickly, the way you go back", 5), ("scroll", "Scroll slowly, the way you browse a list", 5),
+         ("still", "Rest your thumb still for a moment, then lift", 3)]
 TUNABLE = [("swipe_speed", "Swipe above", 0.1, 2.0, 0.05, "{:.2f} units/ms", 0.35), ("decide", "Decide after", 10, 60, 2, "{:.0f} units", 30),
            ("wheel_arm_ms", "Wheel arms", 100, 600, 25, "{:.0f} ms", 250), ("hold_ms", "Hold after", 200, 800, 50, "{:.0f} ms", 400),
            ("wheel_step", "Wheel step", 15, 60, 5, "{:.0f}°", 30), ("deadzone", "Wheel zone", 8, 60, 2, "{:.0f} units", 20)]
@@ -109,9 +115,12 @@ class Settings(App):
         leave.connect("clicked", lambda _: self.go("menu"))
         box.append(leave)
         box.append(Gtk.Label(label="Gestures", xalign=0, css_classes=["heading"]))
-        self.last_move = Gtk.Label(xalign=0, wrap=True, css_classes=["line"], label="Try gestures on the Pad")
-        box.append(Gtk.Label(xalign=0, wrap=True, css_classes=["count"], label="The Pad is a test pad here: nothing happens, it says how it read each move"))
+        self.last_move = Gtk.Label(xalign=0, wrap=True, css_classes=["move"], label="Try gestures on the Pad: it says how it read each move")
         box.append(self.last_move)
+        calibrate = Gtk.Button(label="Calibrate to my thumb", halign=Gtk.Align.START, css_classes=["row", "name"])
+        calibrate.connect("clicked", lambda _: self.calibrate())
+        box.append(calibrate)
+        self.calib, self.sliders_by = None, {}
         for key, title, low, high, step, shown, _ in TUNABLE:
             row = Gtk.Box(css_classes=["row", "band"])
             row.append(Gtk.Label(label=title, xalign=0, width_chars=11, css_classes=["name"]))
@@ -121,6 +130,7 @@ class Settings(App):
             slider.set_value(self.tuned[key])
             value = Gtk.Label(xalign=1, width_chars=11, css_classes=["gain"], label=shown.format(self.tuned[key]))
             slider.connect("value-changed", self.retuned, key, value, shown)
+            self.sliders_by[key] = slider
             row.append(slider)
             row.append(value)
             box.append(row)
@@ -146,15 +156,56 @@ class Settings(App):
             return False
         said = REPORT.read_text() if REPORT.exists() else ""
         if said != self.seen:
+            text = said.split(" ", 1)[1] if " " in said else said
             if self.seen is not None:
-                self.last_move.set_label(said.split(" ", 1)[1] if " " in said else said)
+                self.last_move.set_label(text)
+                if self.calib:
+                    self.calibrating(text)
             self.seen = said
         return True
+
+    def calibrate(self):
+        self.calib = {"step": 0, "swipe": [], "scroll": [], "still": []}
+        self.hint(test="1", label="Calibrating")
+        self.prompt()
+
+    def prompt(self, note=""):
+        key, words, count = STEPS[self.calib["step"]]
+        self.last_move.set_label(f"{note}Step {self.calib['step'] + 1} of 3: {words} ({len(self.calib[key])} of {count})")
+
+    def calibrating(self, text):
+        key, _, count = STEPS[self.calib["step"]]
+        found = re.search(r"([\d.]+) units/ms" if key != "still" else r"drift ([\d.]+) units", text)
+        if not found:
+            return None if text.startswith("wheel") else self.prompt("Not counted. ")
+        self.calib[key].append(float(found.group(1)))
+        if len(self.calib[key]) < count:
+            return self.prompt()
+        self.calib["step"] += 1
+        if self.calib["step"] < len(STEPS):
+            return self.prompt()
+        self.finish_calibration()
+
+    def finish_calibration(self):
+        swipes, scrolls, drift = self.calib["swipe"], self.calib["scroll"], max(self.calib["still"])
+        line = min(max(math.sqrt(min(swipes) * max(scrolls)), 0.1), 2.0)
+        arm = self.tuned["wheel_arm_ms"]
+        zone = max(2 * drift, 8)
+        if zone > 0.8 * min(scrolls) * arm:
+            arm = min(600, 25 * math.ceil(zone / (0.8 * min(scrolls)) / 25))
+        self.calib = None
+        self.hint(test="1", label="Test pad", wheel="1")
+        for key, value in (("swipe_speed", round(line / 0.05) * 0.05), ("deadzone", 2 * math.ceil(zone / 2)), ("wheel_arm_ms", arm)):
+            self.sliders_by[key].set_value(value)
+        clash = " Your slowest swipe is slower than your fastest scroll, so some moves will be misread." if min(swipes) <= max(scrolls) else ""
+        self.last_move.set_label(f"Calibrated: swipes {min(swipes):.2f}-{max(swipes):.2f}, scrolls {min(scrolls):.2f}-{max(scrolls):.2f} units/ms, "
+                                 f"drift {drift:.1f} units. Swipe above {self.tuned['swipe_speed']:.2f}, wheel zone {self.tuned['deadzone']:.0f} units, "
+                                 f"wheel arms {self.tuned['wheel_arm_ms']:.0f} ms.{clash}")
 
     def go(self, page):
         self.pages.set_visible_child_name(page)
         if page == "gestures":
-            self.hint(test="1", label="Test pad")
+            self.hint(test="1", label="Test pad", wheel="1")
             if not self.watching:
                 self.watching = GLib.timeout_add(250, self.watch_moves)
         elif page == "sound":

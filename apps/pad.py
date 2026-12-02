@@ -81,6 +81,7 @@ class Pad:
         self.keybar.get_child().append(handle)
         self.keybar.get_child().append(Gtk.Box(hexpand=True))
         pull = Gtk.GestureDrag()
+        pull.connect("drag-begin", lambda *_: setattr(self, "pull_at", time.monotonic()))
         pull.connect("drag-end", self.pulled)
         self.keybar.add_controller(pull)
         self.bus.signal_subscribe("sm.puri.OSK0", "org.freedesktop.DBus.Properties", "PropertiesChanged", "/sm/puri/OSK0", None, 0, self.keyboard)
@@ -113,7 +114,8 @@ class Pad:
             return
         log("keyboard dismissed")
         self.bus.call("sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "SetVisible", GLib.Variant("(b)", (False,)), None, 0, -1, None, None)
-        if dy < 0:
+        quick = -dy / max((time.monotonic() - self.pull_at) * 1000, 1) / U > TUNE["swipe_speed"]
+        if dy < 0 and (quick or -dy > SCREEN.height / 3):
             self.send("home" if -dy > SCREEN.height / 3 else "back")
 
     def read(self):
@@ -176,7 +178,7 @@ class Pad:
         log(f"send {gesture}")
         if self.state.get("test") and gesture != "home":
             if self.mode in (None, "hold") and not gesture.startswith(("drag", "wheel", "slide", "pan", "zoom")):
-                self.report(gesture)
+                self.report(f"{gesture} · drift {self.drift / U:.1f} units" if gesture in ("tap", "hold-end") else gesture)
             return
         if self.summon:
             what = "cancel" if gesture == "back" else "dismiss"
@@ -189,7 +191,7 @@ class Pad:
     def begin(self, gesture, x, y):
         self.stop_glide()
         self.x, self.y, self.rest, self.mode, self.trail = x, y, None, None, []
-        self.turn, self.heading, self.anchor, self.sharp, self.path = 0.0, None, (0.0, 0.0), False, 0.0
+        self.turn, self.heading, self.anchor, self.sharp, self.path, self.drift = 0.0, None, (0.0, 0.0), False, 0.0, 0.0
         self.wheelable = bool(self.state.get("navigate") or self.state.get("wheel"))
         self.second = bool(self.tapper)
         if self.tapper:
@@ -293,6 +295,7 @@ class Pad:
             self.timer = 0
 
     def update(self, gesture, dx, dy):
+        self.drift = max(self.drift, math.hypot(dx, dy))
         if self.mode == "cancelled":
             return
         if self.mode == "wheel":
@@ -374,7 +377,8 @@ class Pad:
             now, w = time.monotonic(), self.win.get_width()
             recent = [s for s in self.trail if now - s[0] < TRAIL]
             speed = (dx - recent[0][1]) / w / (now - recent[0][0]) if recent and now - recent[0][0] > 0.01 else 0
-            self.send(f"slide-end:{dx / w:.4f}:{speed:.3f}")
+            flick = abs(speed) * w / 1000 / U > TUNE["swipe_speed"]
+            self.send(f"slide-end:{dx / w:.4f}:{speed:.3f}:{int(flick)}")
         elif self.mode == "drag" and self.state.get("navigate"):
             self.send("drag-end")
         elif self.mode == "drag":

@@ -26,7 +26,6 @@ COOKIE = "hm_session"
 FILLER = {"playlist", "music", "songs", "song", "some", "my", "the", "a"}
 LISTS = ("menu", "search", "playlists", "songs")
 SEARCH_MS = 300
-FLICK = 1.5
 GLIDE_S = 0.35
 CSS = f"""
 .crumb {{ color: #66667a; font-size: {12 * U}px; margin: {16 * U}px {24 * U}px 0; }}
@@ -819,7 +818,8 @@ class Music(App):
         if self.pages.get_visible_child_name() == "lyrics" and starts:
             self.scrub = min(starts, key=lambda t: abs(t - self.scrub))
         if parts[0] == "slide-end":
-            fraction, speed, self.scrub = float(parts[1]), float(parts[2]), None if abs(float(parts[2])) > FLICK else self.scrub
+            fraction, speed, flick = float(parts[1]), float(parts[2]), parts[3:] == ["1"]
+            self.scrub = None if flick else self.scrub
             if self.scrub is None:
                 return self.skip(1 if fraction > 0 else -1)
             self.seek(self.scrub)

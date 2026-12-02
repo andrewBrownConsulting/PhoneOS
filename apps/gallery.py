@@ -389,7 +389,8 @@ class Pager(Gtk.Widget):
     def end(self, g, ox, oy):
         vx, vy = self.vel
         if self.mode == "page":
-            step = 1 if ox < -self.get_width() / 4 or vx < -600 else -1 if ox > self.get_width() / 4 or vx > 600 else 0
+            flick = getattr(self, "flick", False)
+            step = 1 if ox < -self.get_width() / 4 or vx < -600 or (flick and vx < 0) else -1 if ox > self.get_width() / 4 or vx > 600 or (flick and vx > 0) else 0
             self.go(step if self.item(step) else 0)
         elif self.mode == "close":
             if self.dy > self.get_height() / 6 or vy > 600:
@@ -406,10 +407,11 @@ class Pager(Gtk.Widget):
             self.mode = "page"
         self.update(None, fraction * self.get_width(), 0)
 
-    def slide_end(self, fraction, speed):
+    def slide_end(self, fraction, speed, flick=False):
         if self.mode == "page":
-            self.vel = (speed * self.get_width(), 0.0)
+            self.vel, self.flick = (speed * self.get_width(), 0.0), flick
             self.end(None, fraction * self.get_width(), 0)
+            self.flick = False
 
     def go(self, step):
         self.settle()
@@ -832,7 +834,7 @@ class Gallery(App):
             if parts[0] == "slide":
                 self.pager.slide(float(parts[1]))
             else:
-                self.pager.slide_end(float(parts[1]), float(parts[2]))
+                self.pager.slide_end(float(parts[1]), float(parts[2]), parts[3:] == ["1"])
         elif page == "photo":
             if gesture in ("left", "right", "tap-left", "tap-right"):
                 self.pager.go(1 if gesture in ("left", "tap-right") else -1)
