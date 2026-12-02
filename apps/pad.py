@@ -102,9 +102,12 @@ class Pad:
             self.keybar.set_visible(shown)
 
     def pulled(self, gesture, dx, dy):
-        if dy > MOVE and dy > abs(dx):
-            log("keyboard dismissed")
-            self.bus.call("sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "SetVisible", GLib.Variant("(b)", (False,)), None, 0, -1, None, None)
+        if abs(dy) <= MOVE or abs(dy) <= abs(dx):
+            return
+        log("keyboard dismissed")
+        self.bus.call("sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "SetVisible", GLib.Variant("(b)", (False,)), None, 0, -1, None, None)
+        if dy < 0:
+            self.send("home" if -dy > SCREEN.height / 3 else "back")
 
     def read(self):
         self.events.read_line_async(GLib.PRIORITY_DEFAULT, None, self.event)

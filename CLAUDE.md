@@ -17,7 +17,7 @@ the least code possible. No code comments.
   phoneos.py (shared: units, style, Sway helpers, the App base). Keyboard: squeekboard (off the shelf,
   input-method-v2), themed by session/keyboard.css and scaled to the Pad's third
   minus the Pad's keyboard bar (a bottom-layer band arranged on top of it; swipe down on it hides the
-  keyboard). While it is visible the Pad is hidden, so apps never resize. Notes are Markdown files in ~/Notes. Each app is a Gtk.Application `org.phoneos.<Name>`; the
+  keyboard, a short swipe up hides it and sends back, a long pull up past a third of the screen goes home). While it is visible the Pad is hidden, so apps never resize. Notes are Markdown files in ~/Notes. Each app is a Gtk.Application `org.phoneos.<Name>`; the
   Pad talks to the focused app (Sway focus events) over GApplication's standard org.gtk.Actions: it activates
   the `pad` action with the gesture name (back, down, left, right, tap, hold, hold-in, hold-out, hold-end,
   hold-cancel, drag-up/down/left/right, drag-end; home is the Pad's own) and shows the app's stateful
