@@ -19,6 +19,8 @@ SERVERS = [("http://192.168.1.158:8090", 0.8), ("https://listen.andrewb.site", 4
 SESSION = Path.home() / ".config/PhoneOS/home-music"
 COVERS = Path.home() / ".cache/phoneos/music/covers"
 CATALOGUE = Path.home() / ".cache/phoneos/music/catalogue.json"
+QUEUE = Path.home() / ".cache/phoneos/music/queue.json"
+SAVE_S = 5
 SONG_SCORE, ARTIST_SCORE, SHOWN = 75, 80, 50
 COOKIE = "hm_session"
 FILLER = {"playlist", "music", "songs", "song", "some", "my", "the", "a"}
@@ -248,7 +250,7 @@ class Music(App):
         self.at = {page: None for page in LISTS}
         self.lists, self.scrolls, self.notes = {}, {}, {}
         self.playlist, self.scrub, self.came_from, self.playing = None, None, "menu", False
-        self.target, self.songs_from = None, "playlists"
+        self.target, self.songs_from, self.resume, self.saved = None, "playlists", None, (0, 0)
         self.catalogue = Catalogue(json.loads(CATALOGUE.read_text())) if CATALOGUE.exists() else None
         background(lambda: fetch_catalogue(self.server), self.got_catalogue)
         toggle = Gio.SimpleAction(name="play-pause")
@@ -260,6 +262,7 @@ class Music(App):
         bus.add_signal_watch()
         bus.connect("message::eos", lambda *_: self.skip(1))
         bus.connect("message::error", self.failed)
+        bus.connect("message::async-done", lambda *_: self.resumed())
 
         self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=150, vexpand=True)
         for page, crumb, heading in (("menu", "", "Music"), ("search", "Music", "Search"), ("playlists", "Music", "Playlists"), ("songs", "Music › Playlists", "")):
@@ -271,6 +274,7 @@ class Music(App):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.append(self.pages)
         box.append(self.mini)
+        self.restore()
         self.fill("menu", [("Now Playing", "now"), ("Search", "search"), ("Playlists", "playlists"), ("Shuffle all", "shuffle")])
         self.load_playlists()
         GLib.timeout_add(250, self.tick)
@@ -520,12 +524,43 @@ class Music(App):
 
     def play(self, index):
         self.index = index
-        song = self.queue[index]
-        log(f"play {song['title']}")
+        self.start(0)
+        self.cue()
+        self.save()
+
+    def start(self, at):
+        song = self.current()
+        log(f"play {song['title']} at {int(at)}")
         self.player.set_state(Gst.State.NULL)
         self.player.set_property("uri", self.server.stream(song))
         self.player.set_state(Gst.State.PLAYING)
-        self.playing, self.lines, self.line_at, self.target = True, [], None, None
+        self.playing, self.resume = True, at or None
+
+    def resumed(self):
+        at, self.resume = self.resume, None
+        if at:
+            self.seek(at)
+
+    def restore(self):
+        try:
+            saved = json.loads(QUEUE.read_text())
+            saved["queue"][saved["index"]]
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            return
+        self.queue, self.source, self.index, self.resume = saved["queue"], saved["source"], saved["index"], saved["position"]
+        self.cue()
+
+    def save(self):
+        at = self.position()
+        QUEUE.parent.mkdir(parents=True, exist_ok=True)
+        part = QUEUE.with_suffix(".part")
+        part.write_text(json.dumps({"queue": self.queue, "source": self.source, "index": self.index, "position": at}))
+        part.replace(QUEUE)
+        self.saved = at, GLib.get_monotonic_time()
+
+    def cue(self):
+        song = self.current()
+        self.lines, self.line_at, self.target = [], None, None
         self.show_song()
         if song.get("cover"):
             background(lambda: self.server.cover(song["cover"]), lambda r: self.got_cover(r, song))
@@ -576,6 +611,8 @@ class Music(App):
         self.show_page(self.pages.get_visible_child_name())
 
     def position(self):
+        if self.resume is not None:
+            return self.resume
         ok, ns = self.player.query_position(Gst.Format.TIME)
         return ns / Gst.SECOND if ok else 0
 
@@ -595,6 +632,8 @@ class Music(App):
         self.mini_sub.set_label(f"{song['artist']} · {clock(at)} / {clock(length)}")
         self.mini_state.set_from_icon_name("media-playback-start-symbolic" if self.playing else "media-playback-pause-symbolic")
         self.follow_lyrics(at)
+        if abs(at - self.saved[0]) >= 1 and GLib.get_monotonic_time() - self.saved[1] > SAVE_S * 1_000_000:
+            self.save()
         return True
 
     def follow_lyrics(self, at):
@@ -635,8 +674,13 @@ class Music(App):
         if not self.current():
             return
         self.playing = not self.playing
-        self.player.set_state(Gst.State.PLAYING if self.playing else Gst.State.PAUSED)
+        if self.playing and self.player.get_state(0)[1] == Gst.State.NULL:
+            self.start(self.resume)
+        else:
+            self.player.set_state(Gst.State.PLAYING if self.playing else Gst.State.PAUSED)
         log("resume" if self.playing else "pause")
+        if not self.playing:
+            self.save()
         self.hints()
 
     def skip(self, step):
@@ -647,7 +691,7 @@ class Music(App):
         target = self.index + step
         if 0 <= target < len(self.queue):
             self.play(target)
-        elif step > 0:
+        elif step > 0 and self.resume is None:
             self.player.set_state(Gst.State.PAUSED)
             self.playing = False
             self.hints()
@@ -663,6 +707,9 @@ class Music(App):
         return seconds
 
     def seek(self, seconds):
+        if self.resume is not None:
+            self.resume = seconds
+            return
         self.target = seconds, GLib.get_monotonic_time()
         self.player.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT, int(seconds * Gst.SECOND))
 
