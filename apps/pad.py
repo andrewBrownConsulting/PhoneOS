@@ -36,9 +36,7 @@ CSS = f"""
 .asked {{ color: #9a9aa8; font-size: {12 * U}px; }}
 .sheet scrolledwindow {{ background: none; }}
 .reply {{ color: #e8e8ee; font-size: {17 * U}px; line-height: 1.4; }}
-.drain {{ margin-top: {10 * U}px; }}
-.drain trough {{ border: none; min-height: {2 * U}px; background: #2a2a38; border-radius: 999px; }}
-.drain progress {{ border: none; min-width: 0; margin: 0; min-height: {2 * U}px; background: #3b82f6; border-radius: 999px; }}
+window.floating {{ background: none; }}
 .pad.glide {{ border-color: #34344a; }}
 .pad.rec {{ background: #2a1216; border-color: #ef4444; }}
 .pad.listen {{ background: #2a2010; border-color: #f59e0b; }}
@@ -204,15 +202,15 @@ class Pad:
         self.reply = Gtk.Label(wrap=True, max_width_chars=10, xalign=0, yalign=0, css_classes=["reply"])
         room = SCREEN.height - SCREEN.height // 3 + 8 * U - 48 * U - 72 * U
         self.scroller = Gtk.ScrolledWindow(child=self.reply, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=int(room))
-        self.drain = Gtk.ProgressBar(css_classes=["drain"])
         sheet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=int(SCREEN.width - 16 * U), css_classes=["sheet"])
-        for widget in (Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["handle", "grip"]), head, self.scroller, self.drain):
+        for widget in (Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["handle", "grip"]), head, self.scroller):
             sheet.append(widget)
         self.sheet = band(sheet, "bottom", -1, show=False, exclusive=False)
+        self.sheet.add_css_class("floating")
         Layer.set_margin(self.sheet, Layer.Edge.BOTTOM, SCREEN.height // 3 - int(8 * U))
         for edge in (Layer.Edge.LEFT, Layer.Edge.RIGHT):
             Layer.set_anchor(self.sheet, edge, False)
-        self.draining = 0
+        self.draining, self.left = 0, 0
 
     def summoned(self, *signal):
         changed = signal[-1].unpack()[2]
@@ -230,23 +228,26 @@ class Pad:
             asked = self.summon.get("asked", "")
             self.asked.set_label(f"· “{asked}”" if asked else "")
             self.drain_for(float(self.summon.get("close", 0)))
+        else:
+            self.drain_for(0)
         if shown != self.sheet.get_visible():
             self.sheet.set_visible(shown)
         (self.pad.add_css_class if shown else self.pad.remove_css_class)("joined")
 
     def drain_for(self, seconds):
         if self.draining:
-            self.drain.remove_tick_callback(self.draining)
+            self.ring.remove_tick_callback(self.draining)
             self.draining = 0
-        self.drain.set_visible(seconds > 0)
+        self.left = 1 if seconds > 0 else 0
+        self.ring.queue_draw()
         if seconds > 0:
             self.drain_end, self.drain_s = time.monotonic() + seconds, seconds
-            self.draining = self.drain.add_tick_callback(self.drained)
+            self.draining = self.ring.add_tick_callback(self.drained)
 
     def drained(self, *_):
-        left = max(self.drain_end - time.monotonic(), 0) / self.drain_s
-        self.drain.set_fraction(left)
-        if left:
+        self.left = max(self.drain_end - time.monotonic(), 0) / self.drain_s
+        self.ring.queue_draw()
+        if self.left:
             return True
         self.draining = 0
         return False
@@ -380,19 +381,25 @@ class Pad:
             cr.close_path()
             cr.fill()
             return
-        if not self.progress and not self.spinner:
+        if not self.progress and not self.spinner and not self.left:
             return
         m, r = 8 * U + 1, 32 * U - 1
+        q = 0 if self.pad.has_css_class("joined") else r
         l, t, rt, b = m, m, w - m, h - m
         cr.move_to(w / 2, t)
-        cr.arc(rt - r, t + r, r, -math.pi / 2, 0)
+        cr.arc(rt - q, t + q, q, -math.pi / 2, 0)
         cr.arc(rt - r, b - r, r, 0, math.pi / 2)
         cr.arc(l + r, b - r, r, math.pi / 2, math.pi)
-        cr.arc(l + r, t + r, r, math.pi, 3 * math.pi / 2)
+        cr.arc(l + q, t + q, q, math.pi, 3 * math.pi / 2)
         cr.close_path()
-        perimeter = 2 * (rt - l - 2 * r) + 2 * (b - t - 2 * r) + 2 * math.pi * r
+        perimeter = 2 * (rt - l) + 2 * (b - t) - 4 * (r + q) + math.pi * (r + q)
         cr.set_line_width(3 * U)
         cr.set_line_cap(1)
+        if self.left and not self.progress:
+            cr.set_source_rgb(0.231, 0.510, 0.965)
+            cr.set_dash([self.left * perimeter, perimeter])
+            cr.stroke()
+            return
         if self.progress:
             cr.set_source_rgb(0.973, 0.443, 0.443)
             cr.set_dash([self.progress * perimeter, perimeter])

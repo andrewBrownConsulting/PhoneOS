@@ -45,7 +45,7 @@ the least code possible. No code comments.
   "open" to bring the app forward) and implements tool_<name>(call_id, **args) returning the reply text (or calling
   self.answer(call_id, text) later). Alfred reads every *.tools.json, lets the model pick one, makes sure the app is
   running, activates its `tool` action and waits for `tool-result`. A power-button hold summons Alfred from anywhere;
-  its `summon-state` (label, text, class) shows on the Pad over the focused app; a reply (sheet, asked, close) rises as a sheet out of the top of the Pad (a second layer surface, no exclusive zone, up to the status bar): Pad drags scroll it and keep it open, tap closes it, a blue line drains until it closes. llama-server keeps the summon prompt
+  its `summon-state` (label, text, class) shows on the Pad over the focused app; a reply (sheet, asked, close) rises as a sheet out of the top of the Pad (a second layer surface, no exclusive zone, up to the status bar): Pad drags scroll it and keep it open, tap closes it, a blue line round the Pad's border drains until it closes (the border is where the Pad shows time: confirm fill, loading spin, this countdown); summon states carry no status words, the Pad colour says listening (amber) or thinking (green). llama-server keeps the summon prompt
   with the tools in its own slot (id_slot 1, -np 2), so only the request itself is read each time.
 - V1 (~/LocalStorage/PhoneOS) is read-only reference: reuse ideas and, only where off-the-shelf fails,
   small proven pieces of code.

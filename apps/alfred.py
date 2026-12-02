@@ -419,7 +419,7 @@ class Alfred(App):
         if not self.recorder or not text:
             return False
         if self.summoned:
-            return self.show_summon("Listening", text, "listen") and False
+            return self.show_summon("", text, "listen") and False
         if not self.guess:
             self.guess = self.bubble("user", "")
             self.guess.set_opacity(0.6)
@@ -502,17 +502,17 @@ class Alfred(App):
             if not self.win:
                 self.activate()
             self.summoned = True
-            self.show_summon("Listening", "", "listen")
+            self.show_summon("", "", "listen")
             self.listen()
         elif what in ("end", "cancel") and self.summoned and self.recorder:
-            self.show_summon("Thinking" if what == "end" else "Cancelled", "", "loading" if what == "end" else "", 0 if what == "end" else 1)
+            self.show_summon("", "", "loading") if what == "end" else self.end_summon()
             self.heard(what == "end")
         elif what == "cancel" and self.summoned:
             self.asking += 1
             if self.clip and self.clip.with_suffix(".json").exists():
                 self.clip.with_suffix(".json").write_text(json.dumps({**json.loads(self.clip.with_suffix(".json").read_text()), "cancelled": True}))
             log("summon cancelled")
-            self.show_summon("Cancelled", "", "", 1)
+            self.end_summon()
         elif what == "dismiss":
             self.end_summon()
         elif what == "keep" and self.clearing:
@@ -520,7 +520,7 @@ class Alfred(App):
             self.clearing = GLib.timeout_add_seconds(READ_S * 2, self.end_summon)
 
     def show_summon(self, label, text, cls, seconds=0, asked=None):
-        cancel = {"up": "process-stop-symbolic"} if label in ("Listening", "Thinking") else {}
+        cancel = {"up": "process-stop-symbolic"} if cls in ("listen", "loading") else {}
         sheet = {"sheet": "1", "asked": asked, "close": str(seconds), "up": "go-up-symbolic", "down": "go-down-symbolic", "tap": "window-close-symbolic"} if asked is not None else {}
         self.summon_state.set_state(GLib.Variant("a{ss}", {"label": label, "text": text, "class": cls, "edges": "0", **cancel, **sheet}))
         if self.clearing:
@@ -536,7 +536,7 @@ class Alfred(App):
         return False
 
     def ask(self, text):
-        self.show_summon("Thinking", text, "loading")
+        self.show_summon("", text, "loading")
         self.asking += 1
         threading.Thread(target=self.answer_summon, args=(text, self.asking), daemon=True).start()
         return False
