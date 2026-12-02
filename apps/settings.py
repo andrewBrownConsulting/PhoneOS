@@ -230,7 +230,7 @@ class Settings(App):
     def menu_gesture(self, gesture):
         if gesture == "back":
             open_app("org.phoneos.Home")
-        elif gesture in ("drag-up", "drag-down", "navigate"):
+        elif gesture in ("drag-up", "drag-down"):
             step = {"drag-up": -1, "drag-down": 1}.get(gesture, 0)
             self.picked = self.pick(self.items, 0 if self.picked is None else min(max(self.picked + step, 0), len(MENU) - 1))
             self.go("menu")
@@ -246,11 +246,14 @@ class Settings(App):
             self.auto_tune()
         elif gesture in ("left", "right"):
             self.show_output(keys[min(max(keys.index(self.output) + (1 if gesture == "right" else -1), 0), len(keys) - 1)])
-        elif gesture in ("drag-up", "drag-down", "navigate"):
+        elif gesture in ("drag-up", "drag-down"):
             step = {"drag-up": -1, "drag-down": 1}.get(gesture, 0)
             self.band = self.pick(self.rows, 0 if self.band is None else min(max(self.band + step, 0), len(self.rows) - 1))
             self.show_output(self.output)
-        elif gesture in ("drag-left", "drag-right") and self.band is not None:
+        elif gesture in ("drag-left", "drag-right"):
+            if self.band is None:
+                self.band = self.pick(self.rows, 0)
+                return self.show_output(self.output)
             slider = self.sliders[self.band]
             slider.set_value(slider.get_value() + (1 if gesture == "drag-right" else -1))
         elif gesture == "tap" and self.band is not None:

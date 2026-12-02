@@ -22,10 +22,11 @@ the least code possible. No code comments.
   the `pad` action with the gesture name (back, down, left, right, tap, hold, hold-in, hold-out, hold-end,
   hold-cancel, drag-up/down/left/right, drag-end; home is the Pad's own) and shows the app's stateful
   `pad-state` action (a{ss}: up, down, left, right, tap, hold, label, class, edges, confirm, navigate, slide, wheel, zoom, pan, edgetaps: edge taps on the left/right arrive as tap-left / tap-right instead of left / right). class: rec (red,
-  Camera), listen (amber, Alfred hearing you), loading (green, a fading line spins round the border). navigate (menus): a
-  hold sends navigate, thumb movement sends drag steps, lifting sends navigate-end (taken as tap). slide: horizontal
+  Camera), listen (amber, Alfred hearing you), loading (green, a fading line spins round the border). navigate (lists and grids):
+  a screen has navigation or hold, never both; with navigate there is no hold and no edge taps, slow drags move the
+  highlight at once (drag steps, no glide after lifting), a tap anywhere opens it, quick swipes stay gestures. slide: horizontal
   drags stream slide:<fraction> and slide-end:<fraction>:<speed> ("slow": only slow drags, quick swipes stay swipes). Wheel (universal): a touch that
-  starts by circling (25° of turning within its first 60 units, before it has sent anything) is a wheel; gestures never
+  starts by circling (25° of turning within its first 38 units, before it has sent anything) is a wheel; gestures never
   change kind mid-way (a drag, swipe or navigate that later circles stays what it was); every 30° is a step, more when spinning fast; clockwise
   sends drag-down, anticlockwise drag-up (a few per notch at most), or wheel-next:<count> / wheel-prev:<count> if
   the app sets wheel; the count grows with spin speed squared and doubles each second of spinning one way (up to

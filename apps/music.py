@@ -800,8 +800,6 @@ class Music(App):
                 self.keyboard(True)
         elif gesture == "down":
             self.show_page("now")
-        elif gesture == "navigate" and self.at[page] is None and self.items[page]:
-            self.highlight(page, 0)
         elif gesture in ("drag-up", "drag-down") and self.items[page]:
             at, step = self.at[page], -1 if gesture == "drag-up" else 1
             self.highlight(page, 0 if at is None else min(max(at + step, 0), len(self.items[page]) - 1))

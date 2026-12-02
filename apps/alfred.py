@@ -344,8 +344,6 @@ class Alfred(App):
         elif gesture in ("drag-up", "drag-down"):
             step = -1 if gesture == "drag-up" else 1
             self.highlight(0 if self.at is None else min(max(self.at + step, 0), len(self.chats) - 1))
-        elif gesture == "navigate" and self.at is None:
-            self.highlight(0)
         elif gesture == "tap" and self.at is not None:
             self.open(self.at)
         elif gesture == "left" and self.at is not None and self.chats[self.at]:

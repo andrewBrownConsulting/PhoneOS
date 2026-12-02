@@ -312,8 +312,6 @@ class Wifi(App):
             self.hints()
         elif gesture == "down":
             self.radio(True)
-        elif gesture == "navigate" and self.at is None and self.rows:
-            self.highlight(0)
         elif gesture == "left" and self.at is not None:
             self.forget(self.rows[self.at][0])
         elif gesture == "right" and self.forgetting:

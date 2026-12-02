@@ -88,8 +88,6 @@ class Home(App):
     def gesture(self, gesture):
         if gesture in MOVES:
             self.move(*MOVES[gesture])
-        elif gesture == "navigate" and self.at is None:
-            self.move(0, 0)
         elif gesture == "tap" and self.at is not None:
             self.launch(APPS[self.at][0])
         elif gesture == "back":

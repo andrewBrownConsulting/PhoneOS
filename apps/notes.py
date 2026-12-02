@@ -199,8 +199,6 @@ class Notes(App):
         elif gesture in ("drag-up", "drag-down") and self.notes:
             step = -1 if gesture == "drag-up" else 1
             self.highlight(0 if self.at is None else min(max(self.at + step, 0), len(self.notes) - 1))
-        elif gesture == "navigate" and self.at is None:
-            self.highlight(0)
         elif gesture == "tap" and self.at is not None:
             self.pick(self.notes[self.at])
         elif gesture == "left" and self.at is not None and isinstance(self.notes[self.at], Note):

@@ -13,7 +13,7 @@ BAR = int(36 * U)
 CONFIRM_S = 1.0
 SPIN_S, TAIL, SEGMENTS = 1.2, 0.35, 24
 TAP_WAIT_MS = 250
-WHEEL_START, WHEEL_STEP, WHEEL_FAST, SEGMENT, DECIDE = math.radians(25), math.radians(30), math.radians(360), 6 * U, 60 * U
+WHEEL_START, WHEEL_STEP, WHEEL_FAST, SEGMENT, DECIDE = math.radians(25), math.radians(30), math.radians(360), 6 * U, 38 * U
 WHEEL_PAUSE, WHEEL_RAMP_S, WHEEL_MOST, WHEEL_DRAGS, SHARP, SMOOTH = 0.35, 5, 250, 6, math.radians(90), 0.35
 DEFAULT = {"up": "go-previous-symbolic"}
 HINTS = ("up", "down", "left", "right", "tap", "hold")
@@ -148,9 +148,6 @@ class Pad:
         for key in HINTS:
             value = self.state.get(key, "")
             self.hints[key].set_from_icon_name(value or None)
-            if key == "hold" and not value and self.state.get("navigate"):
-                value = "view-list-bullet-symbolic"
-                self.hints[key].set_from_icon_name(value)
             holder = self.holdring if key == "hold" else self.hints[key]
             holder.set_opacity(1 if value else 0)
             holder.set_visible(bool(value) or key != "tap")
@@ -187,15 +184,11 @@ class Pad:
             GLib.source_remove(self.tapper)
             self.tapper = 0
         self.bottom = y > self.win.get_height() - EDGE
-        self.timer = GLib.timeout_add(HOLD_MS, self.held)
+        self.timer = 0 if self.state.get("navigate") else GLib.timeout_add(HOLD_MS, self.held)
 
     def held(self):
         self.timer, self.mode, self.inside = 0, "hold", True
-        if self.state.get("navigate"):
-            self.mode, self.origin = "navigate", [0.0, 0.0]
-            self.pad.add_css_class("glide")
-            self.send("navigate")
-        elif self.state.get("confirm"):
+        if self.state.get("confirm"):
             self.mode, self.confirm_at = "confirm", time.monotonic()
             self.filler = self.win.add_tick_callback(lambda *_: self.fill())
         else:
@@ -293,12 +286,7 @@ class Pad:
             return self.send(f"zoom:{-dy / h:.4f}" if self.mode == "zoom" else f"pan:{dx:.1f}:{dy:.1f}")
         if self.mode in (None, "swipe", "drag") and self.turning(dx, dy) and self.mode and self.path <= DECIDE and abs(self.turn) >= WHEEL_START:
             return self.start_wheel()
-        if self.mode == "navigate":
-            x, y = self.x + dx, self.y + dy
-            self.inside = 0 <= x < self.win.get_width() and 0 <= y < self.win.get_height()
-            if self.inside:
-                self.travel(dx, dy)
-        elif self.mode == "confirm":
+        if self.mode == "confirm":
             x, y = self.x + dx, self.y + dy
             if not (0 <= x < self.win.get_width() and 0 <= y < self.win.get_height()):
                 self.mode = "cancelled"
@@ -345,9 +333,6 @@ class Pad:
             self.pad.remove_css_class("glide")
             self.ring.queue_draw()
             self.send("drag-end")
-        elif self.mode == "navigate":
-            self.pad.remove_css_class("glide")
-            self.send("navigate-end" if self.inside else "navigate-cancel")
         elif self.mode in ("confirm", "cancelled"):
             self.unfill()
         elif self.mode == "home":
@@ -360,6 +345,8 @@ class Pad:
             recent = [s for s in self.trail if now - s[0] < TRAIL]
             speed = (dx - recent[0][1]) / w / (now - recent[0][0]) if recent and now - recent[0][0] > 0.01 else 0
             self.send(f"slide-end:{dx / w:.4f}:{speed:.3f}")
+        elif self.mode == "drag" and self.state.get("navigate"):
+            self.send("drag-end")
         elif self.mode == "drag":
             self.fling(dx, dy)
         elif self.mode in ("zoom", "pan"):
@@ -465,7 +452,7 @@ class Pad:
     def edge(self):
         w, h = self.win.get_width(), self.win.get_height()
         near = min((self.x, "left"), (w - self.x, "right"), (self.y, "back"), (h - self.y, "down"))
-        if self.state.get("edges") == "0" or near[0] >= EDGE:
+        if self.state.get("edges") == "0" or self.state.get("navigate") or near[0] >= EDGE:
             return "tap"
         return f"tap-{near[1]}" if self.state.get("edgetaps") and near[1] in ("left", "right") else near[1]
 

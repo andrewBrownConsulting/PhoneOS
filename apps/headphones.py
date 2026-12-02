@@ -226,8 +226,6 @@ class Headphones(App):
         if gesture in ("drag-up", "drag-down") and self.rows:
             step = -1 if gesture == "drag-up" else 1
             self.highlight(0 if self.at is None else min(max(self.at + step, 0), len(self.rows) - 1))
-        elif gesture == "navigate" and self.at is None and self.rows:
-            self.highlight(0)
         elif gesture == "tap" and self.at is not None and self.rows[self.at][0] != "add" and value(self.rows[self.at][1], "Connected", False):
             self.armed_at = self.at
             self.arming = GLib.timeout_add_seconds(ARM_S, self.disarm)

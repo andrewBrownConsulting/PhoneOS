@@ -848,8 +848,6 @@ class Gallery(App):
             self.tabs["Albums"].set_active(True)
         elif gesture == "left" and name == "albums":
             self.tabs["Library"].set_active(True)
-        elif gesture == "navigate" and page != "photo" and self.grids[name].get_model().get_selected() == NONE:
-            self.move(name, 0, 0)
         elif gesture == "down" and name in SEGMENTS:
             self.seg_buttons[SEGMENTS[(SEGMENTS.index(name) + 1) % 3]].set_active(True)
 

@@ -114,7 +114,7 @@ class App(Gtk.Application):
 
     def received(self, gesture):
         log(f"pad {gesture}")
-        self.gesture({"navigate-end": "tap"}.get(gesture, gesture))
+        self.gesture(gesture)
 
     def do_activate(self):
         if self.win:
