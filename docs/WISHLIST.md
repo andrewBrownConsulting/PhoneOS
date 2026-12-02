@@ -13,6 +13,8 @@ Things we want but have not built, newest first. Each says why it waits.
   can't do any of them. Stevia 0.55 (hunspell or presage completion) refuses to start under Sway because it
   requires phoc's zphoc_device_state_v1 (pos-wayland.c, pos_wayland_has_wl_protcols); a three-line patch making
   it optional, upstreamed, would open that route. Cursor movement is done: drag the keyboard bar sideways.
+  Swipe typing: the only off-the-shelf route is wvkbd -O | swipeGuess | completelyTypeWord (all in pmOS), which
+  is basic and loses input-method show/hide and our squeekboard theme.
 - **Microphone after a bad boot:** on boots where SLIMbus logs "QMI wait timeout" every microphone records
   silence until a reboot (not every time: the 2 Dec 02:37 boot logged it and the mics worked). Alfred and Train my voice
   now notice all-zero recordings and say a restart fixes it; recovering without a reboot needs the kernel fix.
