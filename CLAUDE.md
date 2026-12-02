@@ -10,7 +10,10 @@ the least code possible. No code comments.
   GStreamer `libcamerasrc`. Apps: Python + GTK4 (PyGObject).
 - Programs (apps/): statusbar.py and pad.py (layer-shell bands), buttons.py (power and volume keys from Sway
   nop bindings, the volume bar), home.py, camera.py, gallery.py and notes.py
-  (apps), phoneos.py (shared: units, style, Sway helpers, the App base). Keyboard: squeekboard (off the shelf,
+  (apps), settings.py (Train my voice; Sound: a 5-band EQ per output), sound.py (the EQ: PipeWire filter-chain
+  smart filters in front of the speaker, wired and Bluetooth sinks, written to ~/.config/pipewire from
+  ~/.config/phoneos/eq.json, changed live with pw-cli; the speaker also has a fixed measured correction),
+  phoneos.py (shared: units, style, Sway helpers, the App base). Keyboard: squeekboard (off the shelf,
   input-method-v2), themed by session/keyboard.css and scaled to the Pad's third
   minus the Pad's keyboard bar (a bottom-layer band arranged on top of it; swipe down on it hides the
   keyboard). While it is visible the Pad is hidden, so apps never resize. Notes are Markdown files in ~/Notes. Each app is a Gtk.Application `org.phoneos.<Name>`; the

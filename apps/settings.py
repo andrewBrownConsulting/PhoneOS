@@ -5,6 +5,7 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gst", "1.0")
+import sound
 from phoneos import HERE, U, App, log, open_app
 from gi.repository import GLib, Gst, Gtk
 
@@ -18,7 +19,15 @@ CSS = f"""
 .line {{ font-size: {28 * U}px; font-weight: 700; margin: {48 * U}px {24 * U}px {24 * U}px; }}
 .line.done {{ color: #4ade80; }}
 .status {{ color: #9a9aa8; font-size: {16 * U}px; margin: 0 {24 * U}px; }}
+.row {{ background: #1c1c26; border-radius: {16 * U}px; padding: {12 * U}px {16 * U}px; margin: {8 * U}px {24 * U}px 0; border: {U}px solid transparent; }}
+.row.highlight {{ border-color: #3b82f6; background: #22222e; }}
+.name {{ font-size: {20 * U}px; }}
+.gain {{ color: #9a9aa8; font-size: {14 * U}px; }}
+scale trough {{ min-height: {4 * U}px; background: #2a2a38; }}
+scale highlight {{ background: none; }}
+scale slider {{ min-width: {20 * U}px; min-height: {20 * U}px; background: #ffffff; border-radius: 999px; }}
 """
+MENU = [("voice", "Train my voice"), ("sound", "Sound")]
 
 
 class Settings(App):
@@ -26,6 +35,97 @@ class Settings(App):
     css = CSS
 
     def build(self):
+        self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=150)
+        self.pages.add_named(self.build_menu(), "menu")
+        self.pages.add_named(self.build_voice(), "voice")
+        self.pages.add_named(self.build_sound(), "sound")
+        self.go("menu")
+        return self.pages
+
+    def build_menu(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(Gtk.Label(label="Settings", xalign=0, css_classes=["heading"]))
+        self.items, self.picked = [], None
+        for page, title in MENU:
+            row = Gtk.Label(label=title, xalign=0, css_classes=["row", "name"])
+            click = Gtk.GestureClick()
+            click.connect("released", lambda *_, p=page: self.go(p))
+            row.add_controller(click)
+            box.append(row)
+            self.items.append(row)
+        return box
+
+    def build_sound(self):
+        self.gains, self.output, self.band, self.saver = sound.load(), sound.current(), None, 0
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.output_name = Gtk.Label(xalign=0, css_classes=["heading"])
+        self.output_note = Gtk.Label(xalign=0, css_classes=["count"])
+        box.append(self.output_name)
+        box.append(self.output_note)
+        self.sliders, self.rows, self.values = [], [], []
+        for band, title, *_ in sound.BANDS:
+            row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["row"])
+            top = Gtk.Box()
+            top.append(Gtk.Label(label=title, xalign=0, hexpand=True, css_classes=["name"]))
+            value = Gtk.Label(css_classes=["gain"])
+            top.append(value)
+            slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, -sound.LIMIT, sound.LIMIT, 1)
+            slider.set_draw_value(False)
+            slider.add_mark(0, Gtk.PositionType.BOTTOM, None)
+            slider.connect("value-changed", self.slid, band, value)
+            row.append(top)
+            row.append(slider)
+            box.append(row)
+            self.rows.append(row)
+            self.sliders.append(slider)
+            self.values.append(value)
+        return box
+
+    def go(self, page):
+        self.pages.set_visible_child_name(page)
+        if page == "sound":
+            self.show_output(sound.current())
+        elif page == "voice":
+            self.show_line("Hold the Pad and read this aloud")
+        else:
+            self.hint(navigate="1", tap="go-next-symbolic" if self.picked is not None else "")
+
+    def show_output(self, output):
+        self.output = output
+        keys = [k for k, *_ in sound.OUTPUTS]
+        self.output_name.set_label(dict((k, n) for k, n, _ in sound.OUTPUTS)[output])
+        self.output_note.set_label(("Playing now" if output == sound.current() else "Not playing now") + "  ·  Pad ‹ › for other outputs")
+        for slider, value, (band, *_) in zip(self.sliders, self.values, sound.BANDS):
+            slider.set_value(self.gains[output][band])
+            self.slid(slider, band, value)
+        at = keys.index(output)
+        self.hint(navigate="1", left="go-previous-symbolic" if at else "", right="go-next-symbolic" if at < len(keys) - 1 else "", tap="edit-undo-symbolic" if self.band is not None else "")
+
+    def slid(self, slider, band, value):
+        gain = int(slider.get_value())
+        value.set_label(f"{gain:+d} dB" if gain else "0 dB")
+        if self.gains[self.output][band] == gain:
+            return
+        self.gains[self.output][band] = gain
+        sound.apply(self.output, band, gain)
+        if self.saver:
+            GLib.source_remove(self.saver)
+        self.saver = GLib.timeout_add(500, self.keep_gains)
+
+    def keep_gains(self):
+        self.saver = 0
+        sound.save(self.gains)
+        log(f"eq {self.output} {self.gains[self.output]}")
+        return False
+
+    def pick(self, rows, at):
+        for row in rows:
+            row.remove_css_class("highlight")
+        if at is not None:
+            rows[at].add_css_class("highlight")
+        return at
+
+    def build_voice(self):
         Gst.init(None)
         VOICE.mkdir(exist_ok=True)
         self.recorder, self.listening = None, False
@@ -37,7 +137,6 @@ class Settings(App):
         for widget in (Gtk.Label(label="Train my voice", xalign=0, css_classes=["heading"]), self.count, self.learned, self.line, self.status):
             box.append(widget)
         self.at = next((i for i in range(len(LINES)) if not self.clip(i).exists()), 0)
-        self.show_line("Hold the Pad and read this aloud")
         return box
 
     def clip(self, at):
@@ -56,8 +155,13 @@ class Settings(App):
         self.hint(hold="audio-input-microphone-symbolic", left="go-previous-symbolic" if self.at else "", right="go-next-symbolic" if self.at < len(LINES) - 1 else "")
 
     def gesture(self, gesture):
+        page = self.pages.get_visible_child_name()
+        if page == "menu":
+            return self.menu_gesture(gesture)
+        if page == "sound":
+            return self.sound_gesture(gesture)
         if gesture == "back" and not self.recorder:
-            open_app("org.phoneos.Home")
+            self.go("menu")
         elif gesture == "hold" and not self.recorder:
             self.record()
         elif gesture in ("hold-end", "hold-cancel") and self.recorder:
@@ -65,6 +169,33 @@ class Settings(App):
         elif gesture in ("left", "right") and not self.recorder:
             self.at = min(max(self.at + (1 if gesture == "right" else -1), 0), len(LINES) - 1)
             self.show_line("Read it again to replace it" if self.clip(self.at).exists() else "Hold the Pad and read this aloud")
+
+    def menu_gesture(self, gesture):
+        if gesture == "back":
+            open_app("org.phoneos.Home")
+        elif gesture in ("drag-up", "drag-down", "navigate"):
+            step = {"drag-up": -1, "drag-down": 1}.get(gesture, 0)
+            self.picked = self.pick(self.items, 0 if self.picked is None else min(max(self.picked + step, 0), len(MENU) - 1))
+            self.go("menu")
+        elif gesture == "tap" and self.picked is not None:
+            self.go(MENU[self.picked][0])
+
+    def sound_gesture(self, gesture):
+        keys = [k for k, *_ in sound.OUTPUTS]
+        if gesture == "back":
+            self.band = self.pick(self.rows, None)
+            self.go("menu")
+        elif gesture in ("left", "right"):
+            self.show_output(keys[min(max(keys.index(self.output) + (1 if gesture == "right" else -1), 0), len(keys) - 1)])
+        elif gesture in ("drag-up", "drag-down", "navigate"):
+            step = {"drag-up": -1, "drag-down": 1}.get(gesture, 0)
+            self.band = self.pick(self.rows, 0 if self.band is None else min(max(self.band + step, 0), len(self.rows) - 1))
+            self.show_output(self.output)
+        elif gesture in ("drag-left", "drag-right") and self.band is not None:
+            slider = self.sliders[self.band]
+            slider.set_value(slider.get_value() + (1 if gesture == "drag-right" else -1))
+        elif gesture == "tap" and self.band is not None:
+            self.sliders[self.band].set_value(0)
 
     def record(self):
         self.taking = VOICE / "taking.wav"
