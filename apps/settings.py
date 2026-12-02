@@ -109,7 +109,7 @@ class Settings(App):
 
     def build_gestures(self):
         saved = json.loads(TUNING.read_text()) if TUNING.exists() else {}
-        self.tuned, self.tune_saver, self.watching, self.seen = {k: saved.get(k, d) for k, *_, d in TUNABLE}, 0, 0, None
+        self.feel, self.tune_saver, self.watching, self.seen = {k: saved.get(k, d) for k, *_, d in TUNABLE}, 0, 0, None
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         leave = Gtk.Button(label="‹ Settings", halign=Gtk.Align.START, css_classes=["count"])
         leave.connect("clicked", lambda _: self.go("menu"))
@@ -127,8 +127,8 @@ class Settings(App):
             slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, low, high, step)
             slider.set_draw_value(False)
             slider.set_hexpand(True)
-            slider.set_value(self.tuned[key])
-            value = Gtk.Label(xalign=1, width_chars=11, css_classes=["gain"], label=shown.format(self.tuned[key]))
+            slider.set_value(self.feel[key])
+            value = Gtk.Label(xalign=1, width_chars=11, css_classes=["gain"], label=shown.format(self.feel[key]))
             slider.connect("value-changed", self.retuned, key, value, shown)
             self.sliders_by[key] = slider
             row.append(slider)
@@ -137,8 +137,8 @@ class Settings(App):
         return box
 
     def retuned(self, slider, key, value, shown):
-        self.tuned[key] = round(slider.get_value(), 2)
-        value.set_label(shown.format(self.tuned[key]))
+        self.feel[key] = round(slider.get_value(), 2)
+        value.set_label(shown.format(self.feel[key]))
         if self.tune_saver:
             GLib.source_remove(self.tune_saver)
         self.tune_saver = GLib.timeout_add(300, self.save_tuning)
@@ -146,8 +146,8 @@ class Settings(App):
     def save_tuning(self):
         self.tune_saver = 0
         TUNING.parent.mkdir(parents=True, exist_ok=True)
-        TUNING.write_text(json.dumps(self.tuned))
-        log(f"gestures {self.tuned}")
+        TUNING.write_text(json.dumps(self.feel))
+        log(f"gestures {self.feel}")
         return False
 
     def watch_moves(self):
@@ -189,7 +189,7 @@ class Settings(App):
     def finish_calibration(self):
         swipes, scrolls, drift = self.calib["swipe"], self.calib["scroll"], max(self.calib["still"])
         line = min(max(math.sqrt(min(swipes) * max(scrolls)), 0.1), 2.0)
-        arm = self.tuned["wheel_arm_ms"]
+        arm = self.feel["wheel_arm_ms"]
         zone = max(2 * drift, 8)
         if zone > 0.8 * min(scrolls) * arm:
             arm = min(600, 25 * math.ceil(zone / (0.8 * min(scrolls)) / 25))
@@ -199,8 +199,8 @@ class Settings(App):
             self.sliders_by[key].set_value(value)
         clash = " Your slowest swipe is slower than your fastest scroll, so some moves will be misread." if min(swipes) <= max(scrolls) else ""
         self.last_move.set_label(f"Calibrated: swipes {min(swipes):.2f}-{max(swipes):.2f}, scrolls {min(scrolls):.2f}-{max(scrolls):.2f} units/ms, "
-                                 f"drift {drift:.1f} units. Swipe above {self.tuned['swipe_speed']:.2f}, wheel zone {self.tuned['deadzone']:.0f} units, "
-                                 f"wheel arms {self.tuned['wheel_arm_ms']:.0f} ms.{clash}")
+                                 f"drift {drift:.1f} units. Swipe above {self.feel['swipe_speed']:.2f}, wheel zone {self.feel['deadzone']:.0f} units, "
+                                 f"wheel arms {self.feel['wheel_arm_ms']:.0f} ms.{clash}")
 
     def go(self, page):
         self.pages.set_visible_child_name(page)
