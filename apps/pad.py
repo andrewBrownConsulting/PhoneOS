@@ -12,6 +12,9 @@ DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
 BAR = int(36 * U)
 CONFIRM_S = 1.0
 SPIN_S, TAIL, SEGMENTS = 1.2, 0.35, 24
+TAP_WAIT_MS = 250
+WHEEL_START, WHEEL_STEP, WHEEL_FAST, SEGMENT = math.radians(150), math.radians(30), math.radians(360), 6 * U
+WHEEL_PAUSE, WHEEL_RAMP_S, WHEEL_MOST, WHEEL_DRAGS = 0.35, 5, 250, 6
 DEFAULT = {"up": "go-previous-symbolic"}
 HINTS = ("up", "down", "left", "right", "tap", "hold")
 CSS = f"""
@@ -82,7 +85,7 @@ class Pad:
         drag.connect("drag-update", self.update)
         drag.connect("drag-end", self.end)
         self.win.add_controller(drag)
-        self.group, self.timer, self.glider, self.filler, self.spinner = None, 0, 0, 0, 0
+        self.group, self.timer, self.glider, self.filler, self.spinner, self.tapper = None, 0, 0, 0, 0, 0
         self.show({})
         events = Gio.Subprocess.new(["swaymsg", "-m", "-t", "subscribe", '["window"]'], Gio.SubprocessFlags.STDOUT_PIPE)
         self.events = Gio.DataInputStream.new(events.get_stdout_pipe())
@@ -174,6 +177,11 @@ class Pad:
     def begin(self, gesture, x, y):
         self.stop_glide()
         self.x, self.y, self.rest, self.mode, self.trail = x, y, None, None, []
+        self.turn, self.heading, self.anchor = 0.0, None, (0.0, 0.0)
+        self.second = bool(self.tapper)
+        if self.tapper:
+            GLib.source_remove(self.tapper)
+            self.tapper = 0
         self.bottom = y > self.win.get_height() - EDGE
         self.timer = GLib.timeout_add(HOLD_MS, self.held)
 
@@ -209,6 +217,17 @@ class Pad:
         return False
 
     def draw(self, area, cr, w, h):
+        if self.mode == "wheel":
+            radius = min(w, h) * 0.32
+            cr.set_line_width(2 * U)
+            cr.set_source_rgba(0.541, 0.541, 0.627, 0.35)
+            cr.arc(w / 2, h / 2, radius, 0, 2 * math.pi)
+            cr.stroke()
+            angle = self.turn - math.pi / 2
+            cr.set_source_rgb(0.541, 0.541, 0.627)
+            cr.arc(w / 2 + radius * math.cos(angle), h / 2 + radius * math.sin(angle), 6 * U, 0, 2 * math.pi)
+            cr.fill()
+            return
         if not self.progress and not self.spinner:
             return
         m, r = 8 * U + 1, 32 * U - 1
@@ -244,6 +263,13 @@ class Pad:
     def update(self, gesture, dx, dy):
         if self.mode == "cancelled":
             return
+        if self.mode == "wheel":
+            return self.wheel(dx, dy)
+        if self.mode in ("zoom", "pan"):
+            w, h = self.win.get_width(), self.win.get_height()
+            return self.send(f"zoom:{-dy / h:.4f}" if self.mode == "zoom" else f"pan:{dx / w:.4f}:{dy / h:.4f}")
+        if self.mode in (None, "swipe", "drag", "navigate") and self.turning(dx, dy) and abs(self.turn) >= WHEEL_START and self.mode:
+            return self.start_wheel()
         if self.mode == "navigate":
             x, y = self.x + dx, self.y + dy
             self.inside = 0 <= x < self.win.get_width() and 0 <= y < self.win.get_height()
@@ -270,10 +296,16 @@ class Pad:
             self.travel(dx, dy)
         elif (moved := math.hypot(dx, dy)) > MOVE:
             self.stop_timer()
+            if self.second:
+                self.mode = "zoom"
+                return
             if self.bottom and -dy > abs(dx):
                 self.mode = "home"
                 return
             fast = not self.rest or moved - self.rest[1] > FAST * (time.monotonic() - self.rest[0]) * 1000
+            if self.state.get("pan") and not fast:
+                self.mode = "pan"
+                return
             slide = self.state.get("slide")
             if slide and abs(dx) > abs(dy) and (slide != "slow" or not fast):
                 self.mode = "slide"
@@ -284,7 +316,12 @@ class Pad:
 
     def end(self, gesture, dx, dy):
         self.stop_timer()
-        if self.mode == "navigate":
+        if self.mode == "wheel":
+            self.mode = None
+            self.pad.remove_css_class("glide")
+            self.ring.queue_draw()
+            self.send("drag-end")
+        elif self.mode == "navigate":
             self.pad.remove_css_class("glide")
             self.send("navigate-end" if self.inside else "navigate-cancel")
         elif self.mode in ("confirm", "cancelled"):
@@ -301,10 +338,55 @@ class Pad:
             self.send(f"slide-end:{dx / w:.4f}:{speed:.3f}")
         elif self.mode == "drag":
             self.fling(dx, dy)
+        elif self.mode in ("zoom", "pan"):
+            self.send(f"{self.mode}-end")
         elif self.mode == "swipe":
             self.send(direction(dx, dy))
+        elif self.edge() == "tap" and self.state.get("zoom") and not self.second:
+            self.tapper = GLib.timeout_add(TAP_WAIT_MS, self.tapped)
         else:
             self.send(self.edge())
+
+    def tapped(self):
+        self.tapper = 0
+        self.send("tap")
+        return False
+
+    def turning(self, dx, dy):
+        ax, ay = self.anchor
+        if math.hypot(dx - ax, dy - ay) < SEGMENT:
+            return False
+        heading = math.atan2(dy - ay, dx - ax)
+        if self.heading is not None:
+            self.turn += (heading - self.heading + math.pi) % (2 * math.pi) - math.pi
+        self.heading, self.anchor = heading, (dx, dy)
+        return True
+
+    def start_wheel(self):
+        log(f"wheel from {self.mode}")
+        self.stop_timer()
+        self.mode, self.wheel_base, self.wheel_at, self.wheel_dir = "wheel", self.turn, time.monotonic(), 0
+        self.pad.add_css_class("glide")
+        self.ring.queue_draw()
+
+    def wheel(self, dx, dy):
+        if not self.turning(dx, dy):
+            return
+        steps = int((self.turn - self.wheel_base) / WHEEL_STEP)
+        if steps:
+            now, way = time.monotonic(), 1 if steps > 0 else -1
+            if way != self.wheel_dir or now - self.wheel_at > WHEEL_PAUSE:
+                self.wheel_dir, self.wheel_run = way, now
+            rate = abs(steps) * WHEEL_STEP / max(now - self.wheel_at, 0.001)
+            self.wheel_base, self.wheel_at = self.wheel_base + steps * WHEEL_STEP, now
+            boost = (1 + (rate / WHEEL_FAST) ** 2) * 2 ** min(now - self.wheel_run, WHEEL_RAMP_S)
+            count = abs(steps) * int(min(boost, WHEEL_MOST))
+            if self.state.get("wheel"):
+                self.send(f"wheel-{'next' if way > 0 else 'prev'}:{count}")
+            else:
+                for _ in range(min(count, abs(steps) * WHEEL_DRAGS)):
+                    self.send("drag-down" if way > 0 else "drag-up")
+        self.ring.queue_draw()
 
     def travel(self, dx, dy):
         for axis, back, forth in ((0, "left", "right"), (1, "up", "down")):

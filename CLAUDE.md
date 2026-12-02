@@ -20,10 +20,16 @@ the least code possible. No code comments.
   Pad talks to the focused app (Sway focus events) over GApplication's standard org.gtk.Actions: it activates
   the `pad` action with the gesture name (back, down, left, right, tap, hold, hold-in, hold-out, hold-end,
   hold-cancel, drag-up/down/left/right, drag-end; home is the Pad's own) and shows the app's stateful
-  `pad-state` action (a{ss}: up, down, left, right, tap, hold, label, class, edges, confirm, navigate, slide). class: rec (red,
+  `pad-state` action (a{ss}: up, down, left, right, tap, hold, label, class, edges, confirm, navigate, slide, wheel, zoom, pan). class: rec (red,
   Camera), listen (amber, Alfred hearing you), loading (green, a fading line spins round the border). navigate (menus): a
   hold sends navigate, thumb movement sends drag steps, lifting sends navigate-end (taken as tap). slide: horizontal
-  drags stream slide:<fraction> and slide-end:<fraction>:<speed> ("slow": only slow drags, quick swipes stay swipes). With confirm set, a hold must
+  drags stream slide:<fraction> and slide-end:<fraction>:<speed> ("slow": only slow drags, quick swipes stay swipes). Wheel (universal): circling
+  the thumb on the Pad (150° of turning) becomes a wheel; every 30° is a step, more when spinning fast; clockwise
+  sends drag-down, anticlockwise drag-up (a few per notch at most), or wheel-next:<count> / wheel-prev:<count> if
+  the app sets wheel; the count grows with spin speed squared and doubles each second of spinning one way (up to
+  250 a notch; a pause or reversal resets it); lifting sends drag-end.
+  zoom: a centre tap waits 250 ms; a second touch that slides streams zoom:<up fraction> and zoom-end. pan: slow
+  drags stream pan:<dx fraction>:<dy fraction> and pan-end (quick swipes stay swipes). With confirm set, a hold must
   be kept until the Pad's border fills (1 s after the hold starts) before the app gets hold; lifting or sliding
   off cancels. Hints are symbolic icon names
   (Adwaita, or apps/icons), never words; label is status text. Apps release hardware

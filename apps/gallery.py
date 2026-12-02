@@ -22,6 +22,7 @@ gi.require_version("GdkPixbuf", "2.0")
 from phoneos import SCREEN, U, App, log, open_app
 from gi.repository import Gdk, GdkPixbuf, GLib, Graphene, Gsk, Gst, Gtk
 
+PAD_ZOOM, PAD_PAN = 3.0, 2.0
 HOME = Path.home()
 CACHE = HOME / ".cache/phoneos/gallery"
 CACHE_CAP = 512 << 20
@@ -276,7 +277,7 @@ class Pager(Gtk.Widget):
         self.app, self.seq, self.at, self.tex, self.sizes = app, [], 0, {}, {}
         self.dx = self.dy = self.px = self.py = 0.0
         self.zoom, self.anim, self.tick_id, self.pinching = 1.0, None, 0, False
-        self.mode = None
+        self.mode, self.pad_from = None, None
         drag = Gtk.GestureDrag()
         drag.connect("drag-begin", self.begin)
         drag.connect("drag-update", self.update)
@@ -404,14 +405,36 @@ class Pager(Gtk.Widget):
     def moved(self, step):
         self.at, self.dx = self.at + step, 0.0
         self.fetch()
+        self.app.hints()
 
     def toggle_zoom(self, x=None, y=None):
         W, H = self.get_width(), self.get_height()
         x, y = (W / 2, H / 2) if x is None else (x, y)
         if self.zoom > 1.01:
-            return self.animate(zoom=1.0, px=0.0, py=0.0)
+            return self.animate(self.app.hints, zoom=1.0, px=0.0, py=0.0)
         px, py = self.clamp(2.5, (W / 2 - x) * 1.5, (H / 2 - y) * 1.5)
-        self.animate(zoom=2.5, px=px, py=py)
+        self.animate(self.app.hints, zoom=2.5, px=px, py=py)
+
+    def pad_zoom(self, fraction):
+        if self.pad_from is None:
+            self.settle()
+            self.pad_from = (self.zoom, self.px, self.py)
+        z0, px0, py0 = self.pad_from
+        self.zoom = min(max(z0 * math.exp(fraction * PAD_ZOOM), 1.0), 6)
+        self.px, self.py = self.clamp(self.zoom, px0 * self.zoom / z0, py0 * self.zoom / z0)
+        self.queue_draw()
+
+    def pad_pan(self, fx, fy):
+        if self.pad_from is None:
+            self.settle()
+            self.pad_from = (self.zoom, self.px, self.py)
+        _, px0, py0 = self.pad_from
+        self.px, self.py = self.clamp(self.zoom, px0 - fx * self.get_width() * PAD_PAN, py0 - fy * self.get_height() * PAD_PAN)
+        self.queue_draw()
+
+    def pad_end(self):
+        self.pad_from = None
+        self.app.hints()
 
     def pinch_begin(self, g, seq):
         self.settle()
@@ -428,7 +451,9 @@ class Pager(Gtk.Widget):
 
     def pinch_end(self, g, seq):
         if self.zoom < 1:
-            self.animate(zoom=1.0, px=0.0, py=0.0)
+            self.animate(self.app.hints, zoom=1.0, px=0.0, py=0.0)
+        else:
+            self.app.hints()
 
     def animate(self, done=None, **target):
         self.settle()
@@ -761,6 +786,21 @@ class Gallery(App):
         page, name = self.pages.get_visible_child_name(), self.current()
         if gesture == "back":
             self.back()
+        elif gesture.startswith(("wheel-next", "wheel-prev")):
+            way, _, count = gesture.partition(":")
+            step = int(count or 1) * (1 if way == "wheel-next" else -1)
+            if page == "photo":
+                self.pager.go(max(-self.pager.at, min(len(self.pager.seq) - 1 - self.pager.at, step)))
+            else:
+                self.step(name, step)
+        elif page == "photo" and gesture.startswith(("zoom", "pan")):
+            parts = gesture.split(":")
+            if parts[0] == "zoom":
+                self.pager.pad_zoom(float(parts[1]))
+            elif parts[0] == "pan":
+                self.pager.pad_pan(float(parts[1]), float(parts[2]))
+            else:
+                self.pager.pad_end()
         elif page == "photo" and gesture.startswith("slide"):
             parts = gesture.split(":")
             if parts[0] == "slide":
@@ -800,6 +840,17 @@ class Gallery(App):
             c = min(max(c + dc, 0), grid.cols - 1)
             r = min(max(r + dr, 0), (n - 1) // grid.cols)
             at = min(r * grid.cols + c, n - 1)
+        self.select(name, at)
+
+    def step(self, name, by):
+        model, n = self.grids[name].get_model(), self.models[name].get_n_items()
+        if n:
+            at = model.get_selected()
+            self.select(name, n - 1 if at == NONE else min(max(at + by, 0), n - 1))
+
+    def select(self, name, at):
+        grid = self.grids[name]
+        model, n = grid.get_model(), self.models[name].get_n_items()
         model.set_selected(at)
         adj = grid.get_parent().get_vadjustment()
         h = adj.get_upper() / ((n - 1) // grid.cols + 1)
@@ -824,9 +875,11 @@ class Gallery(App):
     def hints(self):
         page, name = self.pages.get_visible_child_name(), self.current()
         if page == "photo":
-            return self.hint(left="media-skip-forward-symbolic", right="media-skip-backward-symbolic", tap="zoom-in-symbolic", slide="1")
+            if self.pager.zoom > 1.01:
+                return self.hint(tap="zoom-out-symbolic", pan="1", zoom="1", wheel="1")
+            return self.hint(left="media-skip-forward-symbolic", right="media-skip-backward-symbolic", tap="zoom-in-symbolic", slide="1", zoom="1", wheel="1")
         chosen = self.grids[name].get_model().get_selected() != NONE
-        hints = {"tap": "go-next-symbolic" if chosen else "", "navigate": "1"}
+        hints = {"tap": "go-next-symbolic" if chosen else "", "navigate": "1", "wheel": "1"}
         if name in SEGMENTS:
             hints.update(right="folder-pictures-symbolic", down="zoom-out-symbolic" if name == "All Photos" else "zoom-in-symbolic")
         elif name == "albums":
