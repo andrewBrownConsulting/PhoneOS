@@ -1,5 +1,7 @@
+import io
 import json
-import os
+import re
+import wave
 import uuid
 import subprocess
 import sys
@@ -20,10 +22,10 @@ DATA = Path.home() / ".local/share/alfred"
 MODEL = DATA / "models/Qwen3-1.7B-Q4_K_M.gguf"
 CHATS = DATA / "v2"
 SERVER = "http://127.0.0.1:8081"
-EARS = "http://127.0.0.1:8082"
+EARS, LIVE_EARS = "http://127.0.0.1:8082", "http://127.0.0.1:8083"
 WHISPER = DATA / "models/ggml-tiny.en.bin"
-CLIP = Path(f"/tmp/alfred-{os.getpid()}.wav")
-RECORD = f"pulsesrc ! audioconvert ! audioresample ! audio/x-raw,rate=16000,channels=1,format=S16LE ! wavenc ! filesink location={CLIP}"
+RECORD = "pulsesrc ! audioconvert ! audioresample ! audio/x-raw,rate=16000,channels=1,format=S16LE ! appsink name=sink emit-signals=true sync=false"
+RATE, LIVE_MS, MIN_S, LIVE_S = 16000, 300, 0.6, 10
 MODEL_NAME = "Qwen 3 1.7B · on this phone"
 SYSTEM = "You are Alfred, a helpful assistant on Andy's phone. Answer briefly and plainly."
 UNDO_S = 6
@@ -81,15 +83,27 @@ def start_server():
 
 
 def start_ears():
-    return start(EARS, "/", ["whisper-server", "-m", str(WHISPER), "--host", "127.0.0.1", "--port", "8082", "-t", "4"])
+    return (start(EARS, "/", ["whisper-server", "-m", str(WHISPER), "--host", "127.0.0.1", "--port", "8082", "-t", "4"])
+            and start(LIVE_EARS, "/", ["whisper-server", "-m", str(WHISPER), "--host", "127.0.0.1", "--port", "8083", "-t", "3", "-ac", "512"]))
 
 
-def transcribe(data):
+def transcribe(data, base=EARS):
     boundary = uuid.uuid4().hex
     body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="clip.wav"\r\nContent-Type: audio/wav\r\n\r\n').encode() + data
     body += f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="response_format"\r\n\r\ntext\r\n--{boundary}--\r\n'.encode()
-    request = urllib.request.Request(EARS + "/inference", data=body, headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
-    return urllib.request.urlopen(request, timeout=60).read().decode().strip()
+    request = urllib.request.Request(base + "/inference", data=body, headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    text = urllib.request.urlopen(request, timeout=60).read().decode()
+    return " ".join(re.sub(r"\[[^\]]*\]|\([^)]*\)", "", text).split())
+
+
+def wav(pcm):
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(bytes(pcm))
+    return out.getvalue()
 
 
 class Alfred(App):
@@ -125,7 +139,7 @@ class Alfred(App):
         self.pages.add_named(browse, "list")
         self.pages.add_named(thread, "thread")
         self.load()
-        self.recorder, self.listening = None, False
+        self.recorder, self.listening, self.guess = None, False, None
         threading.Thread(target=lambda: GLib.idle_add(self.loaded, start_server() and start_ears()), daemon=True).start()
         return self.pages
 
@@ -229,23 +243,60 @@ class Alfred(App):
             self.stop = True
         self.win.set_focus(None)
         self.keyboard(False)
+        self.pcm, self.guessing, self.guess = bytearray(), False, None
         self.recorder = Gst.parse_launch(RECORD)
+        self.recorder.get_by_name("sink").connect("new-sample", self.sample)
         self.recorder.set_state(Gst.State.PLAYING)
         self.listening = "Listening"
+        self.live = GLib.timeout_add(LIVE_MS, self.partial)
         log("listening")
         self.hints()
 
+    def sample(self, sink):
+        buffer = sink.emit("pull-sample").get_buffer()
+        self.pcm.extend(buffer.extract_dup(0, buffer.get_size()))
+        return Gst.FlowReturn.OK
+
+    def partial(self):
+        if not self.recorder:
+            self.live = 0
+            return False
+        if not self.guessing and len(self.pcm) > MIN_S * RATE * 2:
+            recent = self.pcm[-LIVE_S * RATE * 2:]
+            self.guessing, clip, cut = True, wav(recent), len(recent) < len(self.pcm)
+
+            def guess():
+                try:
+                    text = transcribe(clip, LIVE_EARS)
+                except OSError:
+                    text = ""
+                text = f"… {text}" if text and cut else text
+                GLib.idle_add(self.guessed, text)
+
+            threading.Thread(target=guess, daemon=True).start()
+        return True
+
+    def guessed(self, text):
+        self.guessing = False
+        if not self.recorder or not text:
+            return False
+        if not self.guess:
+            self.guess = self.bubble("user", "")
+            self.guess.set_opacity(0.6)
+        self.guess.set_label(text)
+        return False
+
     def heard(self, keep):
         recorder, self.recorder = self.recorder, None
+        self.released = time.monotonic()
         self.listening = "Transcribing" if keep else "Cancelled"
         self.hints()
 
         def finish():
-            recorder.send_event(Gst.Event.new_eos())
-            recorder.get_bus().timed_pop_filtered(5 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
             recorder.set_state(Gst.State.NULL)
             try:
-                text = transcribe(CLIP.read_bytes()) if keep and start_ears() else ""
+                server = LIVE_EARS if len(self.pcm) <= LIVE_S * RATE * 2 else EARS
+                text = transcribe(wav(self.pcm), server) if keep and len(self.pcm) > MIN_S * RATE * 2 and start_ears() else ""
             except OSError as e:
                 log(f"transcribe failed: {e}")
                 text = ""
@@ -254,7 +305,10 @@ class Alfred(App):
         threading.Thread(target=finish, daemon=True).start()
 
     def transcribed(self, text, keep):
-        log(f"heard {text!r}")
+        log(f"heard {text!r} {time.monotonic() - self.released:.2f}s after release")
+        if self.guess:
+            self.bubbles.remove(self.guess)
+            self.guess = None
         self.listening = False if text or not keep else "Didn't catch that"
         self.hints()
         if self.listening:
