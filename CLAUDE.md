@@ -20,7 +20,7 @@ the least code possible. No code comments.
   Pad talks to the focused app (Sway focus events) over GApplication's standard org.gtk.Actions: it activates
   the `pad` action with the gesture name (back, down, left, right, tap, hold, hold-in, hold-out, hold-end,
   hold-cancel, drag-up/down/left/right, drag-end; home is the Pad's own) and shows the app's stateful
-  `pad-state` action (a{ss}: up, down, left, right, tap, hold, label, class, edges, confirm, navigate, slide, wheel, zoom, pan). class: rec (red,
+  `pad-state` action (a{ss}: up, down, left, right, tap, hold, label, class, edges, confirm, navigate, slide, wheel, zoom, pan, edgetaps: edge taps on the left/right arrive as tap-left / tap-right instead of left / right). class: rec (red,
   Camera), listen (amber, Alfred hearing you), loading (green, a fading line spins round the border). navigate (menus): a
   hold sends navigate, thumb movement sends drag steps, lifting sends navigate-end (taken as tap). slide: horizontal
   drags stream slide:<fraction> and slide-end:<fraction>:<speed> ("slow": only slow drags, quick swipes stay swipes). Wheel (universal): circling

@@ -439,7 +439,9 @@ class Pad:
     def edge(self):
         w, h = self.win.get_width(), self.win.get_height()
         near = min((self.x, "left"), (w - self.x, "right"), (self.y, "back"), (h - self.y, "down"))
-        return near[1] if self.state.get("edges") != "0" and near[0] < EDGE else "tap"
+        if self.state.get("edges") == "0" or near[0] >= EDGE:
+            return "tap"
+        return f"tap-{near[1]}" if self.state.get("edgetaps") and near[1] in ("left", "right") else near[1]
 
 
 def focused(node=None):

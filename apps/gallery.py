@@ -817,8 +817,8 @@ class Gallery(App):
             else:
                 self.pager.slide_end(float(parts[1]), float(parts[2]))
         elif page == "photo":
-            if gesture in ("left", "right"):
-                self.pager.go(1 if gesture == "left" else -1)
+            if gesture in ("left", "right", "tap-left", "tap-right"):
+                self.pager.go(1 if gesture in ("left", "tap-right") else -1)
             elif gesture == "tap":
                 self.pager.toggle_zoom()
         elif gesture in MOVES:
@@ -886,7 +886,7 @@ class Gallery(App):
         if page == "photo":
             if self.pager.zoom > 1.01:
                 return self.hint(tap="zoom-out-symbolic", pan="1", zoom="1", wheel="1")
-            return self.hint(left="media-skip-forward-symbolic", right="media-skip-backward-symbolic", tap="zoom-in-symbolic", slide="1", zoom="1", wheel="1")
+            return self.hint(left="go-previous-symbolic", right="go-next-symbolic", tap="zoom-in-symbolic", slide="1", zoom="1", wheel="1", edgetaps="1")
         chosen = self.grids[name].get_model().get_selected() != NONE
         hints = {"tap": "go-next-symbolic" if chosen else "", "navigate": "1", "wheel": "1"}
         if name in SEGMENTS:
