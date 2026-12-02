@@ -140,20 +140,24 @@ class Buttons:
         return False
 
     def alfred(self, what):
+        self.action("Alfred", "summon", GLib.Variant("s", what))
+
+    def action(self, app, name, *values):
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-        bus.call("org.phoneos.Alfred", "/org/phoneos/Alfred", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("summon", [GLib.Variant("s", what)], {})), None, 0, -1, None, self.called, what)
+        bus.call(f"org.phoneos.{app}", f"/org/phoneos/{app}", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", (name, list(values), {})), None, Gio.DBusCallFlags.NO_AUTO_START, -1, None, self.called, f"{app} {name}")
 
     def called(self, bus, result, what):
         try:
             bus.call_finish(result)
         except GLib.Error as e:
-            log(f"summon {what} failed: {e.message}")
+            if "ServiceUnknown" not in e.message and "NameHasNoOwner" not in e.message:
+                log(f"{what} failed: {e.message}")
 
     def pressed(self):
         self.power_timer, presses, self.presses = 0, self.presses, 0
         if presses >= 2:
             log("power double: play or pause")
-            Gio.bus_get_sync(Gio.BusType.SESSION).call("org.phoneos.Music", "/org/phoneos/Music", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("play-pause", [], {})), None, 0, -1, None, None)
+            self.action("Music", "play-pause")
         else:
             self.sleep(not self.asleep)
         return False
@@ -165,7 +169,7 @@ class Buttons:
             self.hide()
         state = ("off", "disabled") if asleep else ("on", "enabled")
         subprocess.Popen(["swaymsg", f"output * power {state[0]}; input type:touch events {state[1]}"])
-        Gio.bus_get_sync(Gio.BusType.SESSION).call("org.phoneos.Camera", "/org/phoneos/Camera", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("sleep", [GLib.Variant("b", asleep)], {})), None, Gio.DBusCallFlags.NO_AUTO_START, -1, None, None)
+        self.action("Camera", "sleep", GLib.Variant("b", asleep))
 
 
 Buttons()
