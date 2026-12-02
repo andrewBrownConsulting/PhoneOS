@@ -1,7 +1,9 @@
 import ctypes
+import http.client
 import io
 import json
 import re
+import socket
 import wave
 import zlib
 import uuid
@@ -11,6 +13,7 @@ import threading
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import date, datetime
 from pathlib import Path
@@ -240,7 +243,7 @@ class Alfred(App):
         self.add_action(ask)
         self.summon_state = Gio.SimpleAction.new_stateful("summon-state", None, GLib.Variant("a{ss}", {}))
         self.add_action(self.summon_state)
-        self.summoned, self.calls, self.clearing, self.asking, self.clip, self.asked = False, {}, 0, 0, None, ""
+        self.summoned, self.calls, self.clearing, self.asking, self.clip, self.asked, self.pending = False, {}, 0, 0, None, "", None
         self.voice, self.player, self.speech, self.speaking = None, None, 0, threading.Lock()
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.bus.signal_subscribe(None, "org.gtk.Actions", "Changed", None, None, 0, self.tool_changed)
@@ -544,7 +547,7 @@ class Alfred(App):
     def answer_summon(self, text, asking):
         try:
             reply = self.act(text, asking)
-        except (OSError, ValueError, KeyError) as e:
+        except (OSError, ValueError, KeyError, http.client.HTTPException) as e:
             log(f"summon failed: {e}")
             reply = "Sorry, I couldn't do that"
         if asking == self.asking:
@@ -559,8 +562,15 @@ class Alfred(App):
         now = "; ".join(p.read_text().strip() for p in sorted(Path(STATE).glob("*.txt")) if self.running(f"org.phoneos.{p.stem}")) if text and Path(STATE).is_dir() else ""
         body = {"messages": [{"role": "system", "content": SUMMON + facts}, {"role": "user", "content": f"(Phone now: {now}.)\n{text}" if now else text or "Hello"}], "tools": tools,
                 "chat_template_kwargs": {"enable_thinking": False}, "id_slot": 1, "cache_prompt": True, "max_tokens": 1 if text is None else 200}
-        request = urllib.request.Request(base + "/v1/chat/completions", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
-        message = json.loads(urllib.request.urlopen(request, timeout=300).read())["choices"][0]["message"]
+        url = urllib.parse.urlsplit(base)
+        conn = http.client.HTTPConnection(url.hostname, url.port, timeout=300)
+        if asking is not None:
+            self.pending = conn
+        try:
+            conn.request("POST", "/v1/chat/completions", json.dumps(body), {"Content-Type": "application/json"})
+            message = json.loads(conn.getresponse().read())["choices"][0]["message"]
+        finally:
+            conn.close()
         log(f"answered by {base}")
         for call in message.get("tool_calls") or []:
             name = call["function"]["name"]
@@ -582,7 +592,7 @@ class Alfred(App):
         for base in [HOME_BRAIN] * home_up() + [SERVER]:
             try:
                 self.act(None, base=base)
-            except (OSError, ValueError, KeyError) as e:
+            except (OSError, ValueError, KeyError, http.client.HTTPException) as e:
                 log(f"warm failed on {base}: {e}")
         log(f"summon prompt cached in {time.monotonic() - started:.1f}s")
         return True
@@ -631,7 +641,18 @@ class Alfred(App):
         self.hush()
         threading.Thread(target=self.say, args=(text, self.speech), daemon=True).start()
 
+    def drop(self):
+        conn, self.pending = self.pending, None
+        if conn and conn.sock:
+            log("dropped the previous request")
+            self.asking += 1
+            try:
+                conn.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
     def hush(self):
+        self.drop()
         self.speech += 1
         if self.player and self.player.poll() is None:
             log("speech stopped")
