@@ -21,6 +21,7 @@ from gi.repository import Gio, GLib, Gst, Gtk, Pango
 DATA = Path.home() / ".local/share/alfred"
 MODEL = DATA / "models/Qwen3-1.7B-Q4_K_M.gguf"
 CHATS = DATA / "v2"
+HEARD = Path.home() / "Voice/heard"
 SERVER = "http://127.0.0.1:8081"
 HOME_BRAIN, HOME_NAME = "http://192.168.1.158:8092", "Qwen 3 4B · home"
 EARS, LIVE_EARS, SHORT_EARS = "http://127.0.0.1:8082", "http://127.0.0.1:8083", "http://127.0.0.1:8084"
@@ -144,7 +145,7 @@ class Alfred(App):
         self.add_action(summon)
         self.summon_state = Gio.SimpleAction.new_stateful("summon-state", None, GLib.Variant("a{ss}", {}))
         self.add_action(self.summon_state)
-        self.summoned, self.calls, self.clearing, self.asking = False, {}, 0, 0
+        self.summoned, self.calls, self.clearing, self.asking, self.clip = False, {}, 0, 0, None
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.bus.signal_subscribe(None, "org.gtk.Actions", "Changed", None, None, 0, self.tool_changed)
 
@@ -339,13 +340,22 @@ class Alfred(App):
             recorder.set_state(Gst.State.NULL)
             try:
                 server = SHORT_EARS if len(self.pcm) <= LIVE_S * RATE * 2 else EARS
-                text = transcribe(wav(self.pcm), server) if keep and len(self.pcm) > MIN_S * RATE * 2 and start_ears() else ""
+                clip = wav(self.pcm)
+                text = transcribe(clip, server) if keep and len(self.pcm) > MIN_S * RATE * 2 and start_ears() else ""
+                if keep and len(self.pcm) > MIN_S * RATE * 2:
+                    self.keep_clip(clip, text, server)
             except OSError as e:
                 log(f"transcribe failed: {e}")
                 text = ""
             GLib.idle_add(self.transcribed, text, keep)
 
         threading.Thread(target=finish, daemon=True).start()
+
+    def keep_clip(self, clip, text, server):
+        HEARD.mkdir(parents=True, exist_ok=True)
+        self.clip = HEARD / f"{datetime.now():%Y%m%d-%H%M%S}"
+        self.clip.with_suffix(".wav").write_bytes(clip)
+        self.clip.with_suffix(".json").write_text(json.dumps({"phone": text, "model": (WHISPER if server != LIVE_EARS else QUICK_WHISPER).name}))
 
     def transcribed(self, text, keep):
         log(f"heard {text!r} {time.monotonic() - self.released:.2f}s after release")
@@ -387,6 +397,8 @@ class Alfred(App):
             self.heard(what == "end")
         elif what == "cancel" and self.summoned:
             self.asking += 1
+            if self.clip and self.clip.with_suffix(".json").exists():
+                self.clip.with_suffix(".json").write_text(json.dumps({**json.loads(self.clip.with_suffix(".json").read_text()), "cancelled": True}))
             log("summon cancelled")
             self.show_summon("Cancelled", "", "", 1)
         elif what == "dismiss":

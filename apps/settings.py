@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -29,10 +30,11 @@ class Settings(App):
         VOICE.mkdir(exist_ok=True)
         self.recorder, self.listening = None, False
         self.count = Gtk.Label(xalign=0, css_classes=["count"])
+        self.learned = Gtk.Label(xalign=0, wrap=True, css_classes=["count"])
         self.line = Gtk.Label(xalign=0, wrap=True, css_classes=["line"])
         self.status = Gtk.Label(xalign=0, wrap=True, css_classes=["status"])
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        for widget in (Gtk.Label(label="Train my voice", xalign=0, css_classes=["heading"]), self.count, self.line, self.status):
+        for widget in (Gtk.Label(label="Train my voice", xalign=0, css_classes=["heading"]), self.count, self.learned, self.line, self.status):
             box.append(widget)
         self.at = next((i for i in range(len(LINES)) if not self.clip(i).exists()), 0)
         self.show_line("Hold the Pad and read this aloud")
@@ -47,6 +49,8 @@ class Settings(App):
         self.line.set_label(LINES[self.at])
         (self.line.add_css_class if self.clip(self.at).exists() else self.line.remove_css_class)("done")
         self.status.set_label(status)
+        learned = json.loads((VOICE / "learned.json").read_text()) if (VOICE / "learned.json").exists() else None
+        self.learned.set_label(f"Heard you right {learned['right']:.0%} of the time  ·  learned from {learned['clips']} clips  ·  {learned['when']}" if learned and learned['right'] is not None else "Alfred keeps what he hears and learns your voice each night")
         if self.listening:
             return self.hint(label="Listening", **{"class": "listen", "edges": "0"})
         self.hint(hold="audio-input-microphone-symbolic", left="go-previous-symbolic" if self.at else "", right="go-next-symbolic" if self.at < len(LINES) - 1 else "")
@@ -82,7 +86,7 @@ class Settings(App):
         log(f"voice line {self.at + 1} saved")
         following = next((i for i in range(self.at + 1, len(LINES)) if not self.clip(i).exists()), None)
         if following is None:
-            return self.show_line("All read. Thank you! The home server can now learn your voice")
+            return self.show_line("All read. Alfred learns from everything he hears from now on")
         self.at = following
         self.show_line("Saved. Next one")
 
