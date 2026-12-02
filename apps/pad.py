@@ -14,6 +14,7 @@ REPORT = Path.home() / ".cache/phoneos/last-gesture"
 TUNE = {"swipe_speed": 0.35, "decide": 30, "wheel_arm_ms": 250, "hold_ms": 400, "wheel_step": 30, "deadzone": 20}
 DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
 BAR = int(36 * U)
+BASE, HANDLE = 20 * U, (72 * U, 4 * U)
 CONFIRM_S = 1.0
 SPIN_S, TAIL, SEGMENTS = 1.2, 0.35, 24
 TAP_WAIT_MS = 250
@@ -22,7 +23,7 @@ WHEEL_PAUSE, WHEEL_RAMP_S, WHEEL_MOST, WHEEL_DRAGS, SHARP, SMOOTH = 0.35, 5, 250
 DEFAULT = {"up": "go-previous-symbolic"}
 HINTS = ("up", "down", "left", "right", "tap", "hold")
 CSS = f"""
-.pad {{ background: #16161e; border: 1px solid #23232e; border-radius: {32 * U}px; margin: {8 * U}px; }}
+.pad {{ background: #16161e; border: 1px solid #23232e; border-radius: {32 * U}px; margin: {8 * U}px {8 * U}px {BASE}px; }}
 .pad.glide {{ border-color: #34344a; }}
 .pad.rec {{ background: #2a1216; border-color: #ef4444; }}
 .pad.listen {{ background: #2a2010; border-color: #f59e0b; }}
@@ -230,6 +231,12 @@ class Pad:
         return False
 
     def draw(self, area, cr, w, h):
+        cr.set_source_rgb(0.29, 0.29, 0.36)
+        hw, hh = HANDLE
+        cr.arc(w / 2 - hw / 2 + hh / 2, h - BASE / 2, hh / 2, math.pi / 2, 3 * math.pi / 2)
+        cr.arc(w / 2 + hw / 2 - hh / 2, h - BASE / 2, hh / 2, -math.pi / 2, math.pi / 2)
+        cr.close_path()
+        cr.fill()
         if self.mode == "wheel":
             cx, cy, radius = w / 2, h / 2, min(w, h) * 0.36
             spin = self.turn - self.dial_turn
@@ -265,7 +272,7 @@ class Pad:
         if not self.progress and not self.spinner:
             return
         m, r = 8 * U + 1, 32 * U - 1
-        l, t, rt, b = m, m, w - m, h - m
+        l, t, rt, b = m, m, w - m, h - BASE - 1
         cr.move_to(w / 2, t)
         cr.arc(rt - r, t + r, r, -math.pi / 2, 0)
         cr.arc(rt - r, b - r, r, 0, math.pi / 2)
@@ -361,6 +368,8 @@ class Pad:
 
     def end(self, gesture, dx, dy):
         self.stop_timer()
+        if self.mode is None and math.hypot(dx, dy) < MOVE and self.y > self.win.get_height() - 1.3 * BASE and abs(self.x - self.win.get_width() / 2) < HANDLE[0]:
+            return self.send("home")
         if self.mode == "wheel":
             self.mode = None
             self.pad.remove_css_class("glide")

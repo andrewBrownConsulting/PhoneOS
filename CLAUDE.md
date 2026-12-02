@@ -20,7 +20,7 @@ the least code possible. No code comments.
   keyboard, a short swipe up hides it and sends back, a long pull up past a third of the screen goes home). While it is visible the Pad is hidden, so apps never resize. Notes are Markdown files in ~/Notes. Each app is a Gtk.Application `org.phoneos.<Name>`; the
   Pad talks to the focused app (Sway focus events) over GApplication's standard org.gtk.Actions: it activates
   the `pad` action with the gesture name (back, down, left, right, tap, hold, hold-in, hold-out, hold-end,
-  hold-cancel, drag-up/down/left/right, drag-end; home is the Pad's own) and shows the app's stateful
+  hold-cancel, drag-up/down/left/right, drag-end; home is the Pad's own: a pull up from its bottom edge, or a tap on the home bar under the Pad's card) and shows the app's stateful
   `pad-state` action (a{ss}: up, down, left, right, tap, hold, label, class, edges, confirm, navigate, slide, wheel, zoom, pan, edgetaps: edge taps on the left/right arrive as tap-left / tap-right instead of left / right). class: rec (red,
   Camera), listen (amber, Alfred hearing you), loading (green, a fading line spins round the border). navigate (lists and grids):
   a screen has navigation or hold, never both; with navigate there is no hold and no edge taps, slow drags move the
