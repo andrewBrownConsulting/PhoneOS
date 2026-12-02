@@ -1,6 +1,6 @@
 # PhoneOS V2
 
-Read [docs/MISSION.md](docs/MISSION.md) first. Priority 1 is time to market, priority 2 is performance.
+Read [docs/MISSION.md](docs/MISSION.md) first; [docs/WISHLIST.md](docs/WISHLIST.md) holds what we want but have not built. Priority 1 is time to market, priority 2 is performance.
 Use off-the-shelf software for everything that is not the Pad, the app screens or the AI tools, and write
 the least code possible. No code comments.
 

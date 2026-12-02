@@ -22,8 +22,8 @@ DATA = Path.home() / ".local/share/alfred"
 MODEL = DATA / "models/Qwen3-1.7B-Q4_K_M.gguf"
 CHATS = DATA / "v2"
 SERVER = "http://127.0.0.1:8081"
-EARS, LIVE_EARS = "http://127.0.0.1:8082", "http://127.0.0.1:8083"
-WHISPER = DATA / "models/ggml-tiny.en.bin"
+EARS, LIVE_EARS, SHORT_EARS = "http://127.0.0.1:8082", "http://127.0.0.1:8083", "http://127.0.0.1:8084"
+WHISPER, QUICK_WHISPER = DATA / "models/ggml-base.en.bin", DATA / "models/ggml-tiny.en.bin"
 RECORD = "pulsesrc ! audioconvert ! audioresample ! audio/x-raw,rate=16000,channels=1,format=S16LE ! appsink name=sink emit-signals=true sync=false"
 RATE, LIVE_MS, MIN_S, LIVE_S = 16000, 300, 0.6, 10
 MODEL_NAME = "Qwen 3 1.7B · on this phone"
@@ -83,8 +83,8 @@ def start_server():
 
 
 def start_ears():
-    return (start(EARS, "/", ["whisper-server", "-m", str(WHISPER), "--host", "127.0.0.1", "--port", "8082", "-t", "4"])
-            and start(LIVE_EARS, "/", ["whisper-server", "-m", str(WHISPER), "--host", "127.0.0.1", "--port", "8083", "-t", "3", "-ac", "512"]))
+    return all(start(base, "/", ["whisper-server", "-m", str(model), "--host", "127.0.0.1", "--port", base.rsplit(":", 1)[1], "-t", threads, "-ac", context])
+               for base, model, threads, context in ((SHORT_EARS, WHISPER, "4", "512"), (LIVE_EARS, QUICK_WHISPER, "3", "512"), (EARS, WHISPER, "4", "0")))
 
 
 def transcribe(data, base=EARS):
@@ -297,7 +297,7 @@ class Alfred(App):
         def finish():
             recorder.set_state(Gst.State.NULL)
             try:
-                server = LIVE_EARS if len(self.pcm) <= LIVE_S * RATE * 2 else EARS
+                server = SHORT_EARS if len(self.pcm) <= LIVE_S * RATE * 2 else EARS
                 text = transcribe(wav(self.pcm), server) if keep and len(self.pcm) > MIN_S * RATE * 2 and start_ears() else ""
             except OSError as e:
                 log(f"transcribe failed: {e}")
