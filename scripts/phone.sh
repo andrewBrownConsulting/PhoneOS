@@ -8,11 +8,24 @@ case "$1" in
 screenshot)
 	out=${2:-$HERE/../out/screen.png}
 	mkdir -p "$(dirname "$out")"
-	"$SSH" 'XDG_RUNTIME_DIR=/run/user/10000 WAYLAND_DISPLAY=wayland-1 grim -' >"$out"
+	"$SSH" 'export XDG_RUNTIME_DIR=/run/user/$(id -u); WAYLAND_DISPLAY=$(cd $XDG_RUNTIME_DIR && ls -t wayland-[0-9] | head -1) grim -' >"$out.part"
+	mv "$out.part" "$out"
 	echo "$out"
 	;;
 pad | key | touch | wait | tap | doubletap | swipe | drag | hold | holdslide | trace | circle)
-	"$SSH" "cat >/tmp/phone_input.py && echo $PASSWORD | sudo -S -p '' python3 /tmp/phone_input.py $*" <"$HERE/phone_input.py"
+	"$SSH" "cat >/tmp/phone_input.py && echo $PASSWORD | sudo -S -p '' python3 -I /tmp/phone_input.py $*" <"$HERE/phone_input.py"
+	;;
+test | open | tool | mark | log | wait-log | state)
+	[ "$1" = wait-log ] && shift && set -- wait "$@"
+	exec "$HERE/testmode.sh" "$@"
+	;;
+alfred-eval)
+	shift
+	exec python3 "$HERE/alfred_eval.py" "$@"
+	;;
+perf)
+	shift
+	exec "$HERE/perf.sh" "$@"
 	;;
 *)
 	cat >&2 <<'EOF'
@@ -25,6 +38,9 @@ pad:   tap | hold [MS] | confirm [MS] | back | home | down | left | right | tap-
        | tapslide FRACTION | pan DX DY [SECONDS]
 key:   power|volup|voldown [MS] | power double
 any:   wait SECONDS
+test:  test on|off|status  (snapshot the phone's state, restore it afterwards)
+apps:  open APP | tool APP NAME [JSON] | state | mark | log [MARK] [PATTERN] | wait-log MARK PATTERN [SECONDS]
+eval:  alfred-eval [--only TEXT] [--all] [--min 0.8]      perf: perf [--seconds N] [--launch] [--battery MINUTES]
 e.g.   phone.sh pad tap wait 0.5 wheel 2 key power double
 EOF
 	exit 1

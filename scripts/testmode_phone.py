@@ -9,7 +9,7 @@ from pathlib import Path
 
 RUN = "/run/user/10000"
 os.environ.update(XDG_RUNTIME_DIR=RUN, DBUS_SESSION_BUS_ADDRESS=f"unix:path={RUN}/bus", WAYLAND_DISPLAY="wayland-1")
-os.environ["SWAYSOCK"] = next(iter(glob.glob(f"{RUN}/sway-ipc.*.sock")), "")
+os.environ["SWAYSOCK"] = max(glob.glob(f"{RUN}/sway-ipc.*.sock"), key=os.path.getmtime, default="")
 APPS = "/usr/local/share/phoneos-v2"
 LOG = Path.home() / ".local/state/phoneos-v2.log"
 SNAPSHOT = Path("/tmp/phoneos-test.state")
@@ -95,12 +95,14 @@ def tool(app, name, args=None, seconds=30):
 def wifi():
     active = [line.split(":", 2) for line in (run("nmcli", "-t", "-f", "UUID,TYPE,NAME", "connection", "show", "--active") or "").splitlines()]
     found = next((c for c in active if c[1] == "802-11-wireless"), None)
-    return {"on": (run("nmcli", "-t", "radio", "wifi") or "").strip() == "enabled", "uuid": found and found[0], "name": found and found[2].replace("\\:", ":")}
+    radio = run("nmcli", "-t", "radio", "wifi")
+    return {"on": None if radio is None else radio.strip() == "enabled", "uuid": found and found[0], "name": found and found[2].replace("\\:", ":")}
 
 
 def bluetooth():
     connected = [(line.split(" ", 2) + [""])[1:3] for line in (run("bluetoothctl", "devices", "Connected") or "").splitlines() if line.startswith("Device ")]
-    return {"on": "Powered: yes" in (run("bluetoothctl", "show") or ""), "connected": connected}
+    shown = run("bluetoothctl", "show")
+    return {"on": None if shown is None else "Powered: yes" in shown, "connected": connected}
 
 
 def sink_names():
@@ -118,7 +120,11 @@ def music():
     if not running("org.phoneos.Music"):
         return "closed"
     said = tool("Music", "now_playing") or ""
-    return "none" if said.startswith("Nothing") else "paused" if said.endswith(", paused") else "playing"
+    if said.startswith("Nothing"):
+        return "none"
+    if " by " not in said:
+        return "unknown"
+    return "paused" if said.endswith(", paused") else "playing"
 
 
 def screen():
@@ -128,6 +134,9 @@ def screen():
 
 
 def snapshot():
+    outputs = run("swaymsg", "-t", "get_outputs")
+    if wifi()["on"] is None or bluetooth()["on"] is None or outputs is None:
+        sys.exit("testmode: couldn't read Wi-Fi, Bluetooth or the screen; not taking a snapshot")
     workspace = next((w["name"] for w in json.loads(run("swaymsg", "-t", "get_workspaces") or "[]") if w["focused"]), "")
     return {"wifi": wifi(), "bluetooth": bluetooth(), "default_sink": (run("pactl", "get-default-sink") or "").strip(), "sinks": sinks(),
             "workspace": workspace, "app": focused_app() or "", "screen": screen(), "music": music(), "eq": EQ.read_text() if EQ.exists() else None}
@@ -140,21 +149,30 @@ def restore(saved):
         if not ok:
             problems.append(what)
 
+    woke = any(on and not screen()["outputs"].get(name, True) for name, on in saved["screen"]["outputs"].items())
     for name, on in saved["screen"]["outputs"].items():
         check(sway(f"output {name} power {'on' if on else 'off'}"), f"screen {name}")
+    if woke and running("org.phoneos.Camera"):
+        run("gdbus", "call", "-e", "-d", "org.phoneos.Camera", "-o", "/org/phoneos/Camera", "-m", "org.gtk.Actions.Activate", "sleep", "[<false>]", "{}")
     for name, events in saved["screen"]["touch"].items():
         check(sway(f"input {name} events {events}"), f"touch {name}")
     was, now = saved["wifi"], wifi()
     check(run("nmcli", "radio", "wifi", "on" if was["on"] else "off") is not None, "wifi radio")
+    if was["on"] and not now["on"]:
+        for _ in range(40):
+            now = wifi()
+            if now["uuid"] == was["uuid"]:
+                break
+            time.sleep(0.5)
     if was["on"] and was["uuid"] and now["uuid"] != was["uuid"]:
         check(run("nmcli", "--wait", "30", "connection", "up", "uuid", was["uuid"], timeout=40) is not None, f"wifi {was['name']}")
     elif was["on"] and not was["uuid"] and now["uuid"]:
         check(run("nmcli", "connection", "down", "uuid", now["uuid"]) is not None, f"wifi off {now['name']}")
     was, now = saved["bluetooth"], bluetooth()
-    check(run("bluetoothctl", "power", "on" if was["on"] else "off") is not None, "bluetooth power")
-    for mac, name in now["connected"]:
+    for mac, name in now["connected"] if was["on"] else []:
         if [mac, name] not in was["connected"]:
             check(run("bluetoothctl", "disconnect", mac) is not None, f"bluetooth disconnect {name}")
+    check(run("bluetoothctl", "power", "on" if was["on"] else "off") is not None, "bluetooth power")
     for mac, name in was["connected"]:
         if [mac, name] not in now["connected"]:
             check(run("bluetoothctl", "connect", mac, timeout=30) is not None, f"bluetooth connect {name}")
@@ -164,7 +182,9 @@ def restore(saved):
         time.sleep(0.1)
     for name, sink in saved["sinks"].items():
         check(run("pactl", "set-sink-volume", name, *sink["volume"]) is not None and run("pactl", "set-sink-mute", name, str(int(sink["mute"]))) is not None, f"volume {name}")
-    check(run("pactl", "set-default-sink", saved["default_sink"]) is not None, f"default sink {saved['default_sink']}")
+    if (run("pactl", "get-default-sink") or "").strip() != saved["default_sink"]:
+        check(run("pactl", "set-default-sink", saved["default_sink"]) is not None, f"default sink {saved['default_sink']}")
+    eq_changed = (EQ.read_text() if EQ.exists() else None) != saved["eq"]
     if saved["eq"] is None:
         EQ.unlink(missing_ok=True)
     else:
@@ -177,10 +197,16 @@ def restore(saved):
         sound.set_params(key, {f"{band}:Gain": gains[key][band] for band, *_ in sound.BANDS}, wait=True)
     sound.apply_tuning(gains)
     now = music()
-    if saved["music"] == "playing" and now != "playing":
-        check(tool("Music", "resume_music"), "music resume")
+    if "unknown" in (saved["music"], now):
+        problems.append("music state unknown")
+    elif saved["music"] == "playing" and now == "closed":
+        problems.append("music was playing but Music is closed")
+    elif saved["music"] == "playing" and now != "playing":
+        check((tool("Music", "resume_music") or "").startswith("Playing"), "music resume")
     elif saved["music"] != "playing" and now == "playing":
         check(tool("Music", "pause_music"), "music pause")
+    if eq_changed and running("org.phoneos.Settings"):
+        problems.append("Settings is open with the test-time EQ in memory; close it before changing sound settings")
     check(sway(f"workspace {saved['workspace']}") if saved["workspace"] else True, f"workspace {saved['workspace']}")
     if saved["app"]:
         check(sway(f'[app_id="{saved["app"]}"] focus'), f"focus {saved['app']}")

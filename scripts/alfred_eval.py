@@ -69,7 +69,7 @@ def run(case):
         row["error"] = f"no summon reply in {TIMEOUT_S} s"
     row["tool_ok"] = row["reply"] is not None and row["tool"] == row["want"]
     values = row["args"] or {}
-    row["args_ok"] = row["tool_ok"] and all(sub.lower() in (v if isinstance(v, str) else json.dumps(v)).lower()
+    row["args_ok"] = row["tool_ok"] and all((sub.lower() in v.lower()) if isinstance(v, str) else json.dumps(v) == str(sub)
                                             for k, sub in row["want_args"].items() for v in [values.get(k, "")])
     row["pass"] = row["args_ok"]
     return row
@@ -85,6 +85,16 @@ def main():
     cases = [c for c in json.load(open(options.cases)) if (options.all or not c.get("dry"))
              and (not options.only or options.only.lower() in c["text"].lower())]
     rows = []
+    owns_test = subprocess.run([os.path.join(ROOT, "scripts/testmode.sh"), "test", "on"]).returncode == 0
+    try:
+        print_rows(cases, rows)
+    finally:
+        if owns_test:
+            subprocess.run([os.path.join(ROOT, "scripts/testmode.sh"), "test", "off"])
+    finish(rows, options)
+
+
+def print_rows(cases, rows):
     print(f"{'':4} {'request':42} {'want':22} {'got':22} {'secs':>5} brain")
     for case in cases:
         row = run(case)
@@ -95,6 +105,9 @@ def main():
         print(f"{mark:4} {row['text'][:42]:42} {str(row['want'] or '-'):22} {got:22} {row['latency_s'] or '':>5} {brain}", flush=True)
         if not row["pass"]:
             print(f"     args {row['args']} reply {row['reply']!r} {row['error'] or ''}", flush=True)
+
+
+def finish(rows, options):
     passed = sum(r["pass"] for r in rows)
     rate = passed / len(rows) if rows else 0
     latencies = sorted(r["latency_s"] for r in rows if r["latency_s"] is not None)

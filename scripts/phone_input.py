@@ -139,7 +139,7 @@ PAD = {
     "tap-right": lambda t, n, w: t.tap(W - EDGE / 2, CY),
     "tap-up": lambda t, n, w: t.tap(CX, TOP + EDGE / 2),
     "tap-down": lambda t, n, w: t.tap(CX, H - EDGE / 2),
-    "navigate": lambda t, n, w: t.navigate(w[0].split(",") if w else []),
+    "navigate": lambda t, n, w: t.navigate([s for word in w for s in word.split(",")]),
     "slide": lambda t, n, w: swipe(t, CX - n[0] * W / 2, CY, CX + n[0] * W / 2, CY, abs(n[0]) * W / SLOW if "slow" in w else SLIDE_MS),
     "wheel": lambda t, n, w: t.circle(CX, CY, RADIUS, n[0], (n[1] if len(n) > 1 else n[0]) * 1000, "ccw" in w),
     "tapslide": lambda t, n, w: t.zoom(n[0]),
@@ -180,6 +180,8 @@ def parse(args):
 def main():
     plan, devices = parse(sys.argv[1:]), {}
     try:
+        for kind in {"key" if mode == "key" else "touch" for mode, word, _ in plan if word != "wait"}:
+            devices[kind] = Keys() if kind == "key" else Touch()
         for mode, word, params in plan:
             numbers = [float(p) for p in params if number(p)]
             if word == "wait":

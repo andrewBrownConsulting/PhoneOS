@@ -1,5 +1,20 @@
 # Testing
 
+Everything goes through `scripts/phone.sh` (run `scripts/phone.sh` alone for the usage). A typical run:
+
+    scripts/phone.sh test on                 # snapshot Wi-Fi, Bluetooth, volumes, sink, focus, screen, music, EQ
+    M=$(scripts/phone.sh mark)
+    scripts/phone.sh open gallery            # prints how long until the app painted
+    scripts/phone.sh pad wheel 2 wait 0.5 tap
+    scripts/phone.sh wait-log $M "send wheel" 10
+    scripts/phone.sh screenshot out/gallery.png
+    scripts/phone.sh tool Music now_playing
+    scripts/phone.sh alfred-eval --only dylan
+    scripts/phone.sh perf --seconds 10
+    scripts/phone.sh test off                # puts all of it back; says what it couldn't
+
+Test mode restores play/pause but not which songs are queued, and an open Settings keeps its EQ in memory.
+
 scripts/phone.sh is the single entry point for driving and checking the phone from the Mac.
 
 ## Input and screenshots
