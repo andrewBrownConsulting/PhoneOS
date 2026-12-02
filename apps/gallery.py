@@ -22,7 +22,7 @@ gi.require_version("GdkPixbuf", "2.0")
 from phoneos import SCREEN, U, App, log, open_app
 from gi.repository import Gdk, GdkPixbuf, GLib, Graphene, Gsk, Gst, Gtk
 
-PAD_ZOOM, MAX_ZOOM, SHARPEN = 3.0, 1000, 2.0
+PAD_ZOOM, MAX_ZOOM, SHARPEN, MAP = 3.0, 1000, 2.0, 96 * U
 SIZES = ("thumbnail", "preview", "fullsize")
 HOME = Path.home()
 CACHE = HOME / ".cache/phoneos/gallery"
@@ -347,6 +347,23 @@ class Pager(Gtk.Widget):
                 cx = W / 2 + k * (W + 16 * U) + self.dx + (self.px if k == 0 else 0)
                 cy = H / 2 + (self.py + self.dy if k == 0 else 0)
                 snap.append_scaled_texture(tex, Gsk.ScalingFilter.TRILINEAR, Graphene.Rect().init(cx - w / 2, cy - h / 2, w, h))
+        item = self.item()
+        tex = item and self.tex.get(item.key)
+        if tex and self.zoom > 1.01:
+            self.minimap(snap, tex, W, H)
+
+    def minimap(self, snap, tex, W, H):
+        w, h = self.fit(tex, self.zoom)
+        left, top = W / 2 + self.dx + self.px - w / 2, H / 2 + self.py + self.dy - h / 2
+        s = MAP / max(tex.get_width(), tex.get_height())
+        mw, mh = tex.get_width() * s, tex.get_height() * s
+        mx, my = W - mw - 12 * U, 12 * U
+        snap.append_color(Gdk.RGBA(red=0, green=0, blue=0, alpha=0.6), Graphene.Rect().init(mx - 3 * U, my - 3 * U, mw + 6 * U, mh + 6 * U))
+        snap.append_scaled_texture(tex, Gsk.ScalingFilter.LINEAR, Graphene.Rect().init(mx, my, mw, mh))
+        x0, x1 = (min(max(v, 0), 1) for v in ((0 - left) / w, (W - left) / w))
+        y0, y1 = (min(max(v, 0), 1) for v in ((0 - top) / h, (H - top) / h))
+        frame = Gsk.RoundedRect().init_from_rect(Graphene.Rect().init(mx + x0 * mw, my + y0 * mh, (x1 - x0) * mw, (y1 - y0) * mh), 0)
+        snap.append_border(frame, [1.5 * U] * 4, [Gdk.RGBA(red=1, green=1, blue=1, alpha=1)] * 4)
 
     def begin(self, g, x, y):
         self.settle()
