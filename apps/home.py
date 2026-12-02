@@ -1,5 +1,8 @@
+import re
+import subprocess
 import sys
 import time
+from pathlib import Path
 
 from phoneos import U, App, open_app, sway
 from gi.repository import GLib, Gtk
@@ -54,6 +57,33 @@ class Home(App):
 
     def launch(self, name):
         open_app(f"org.phoneos.{name}")
+
+    def tool_open_app(self, call_id, name):
+        hit = next((a[0] for a in APPS if a[0].casefold() == name.replace("-", "").replace(" ", "").casefold()), None)
+        if not hit:
+            return f"There's no {name} app"
+        self.launch(hit)
+        return f"Opened {name}"
+
+    def tool_set_volume(self, call_id, percent):
+        level = min(max(int(percent), 0), 100)
+        subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{level / 100:.2f}"])
+        return f"Volume {level}%"
+
+    def tool_change_volume(self, call_id, louder=True):
+        found = re.search(r"([\d.]+)", subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True).stdout)
+        return self.tool_set_volume(call_id, round((float(found.group(1)) if found else 0) * 100 + (15 if louder else -15)))
+
+    def tool_battery_level(self, call_id):
+        for supply in Path("/sys/class/power_supply").iterdir():
+            if (supply / "type").read_text().strip() == "Battery":
+                level = (supply / "capacity").read_text().strip()
+                return f"Battery {level}%{', charging' if (supply / 'status').read_text().strip() == 'Charging' else ''}"
+        return "I can't find the battery"
+
+    def tool_what_time(self, call_id):
+        now = time.localtime()
+        return time.strftime(f"%H:%M, %A {now.tm_mday} %B", now)
 
     def gesture(self, gesture):
         if gesture in MOVES:

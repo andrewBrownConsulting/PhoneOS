@@ -310,6 +310,15 @@ class Camera(App):
             self.say("")
         return False
 
+    def tool_take_photo(self, call_id, tries=25):
+        if self.camera and not self.first:
+            self.photo()
+            return self.answer(call_id, "Photo taken")
+        if tries:
+            GLib.timeout_add(200, lambda: self.tool_take_photo(call_id, tries - 1) and False)
+            return None
+        self.answer(call_id, "The camera didn't start")
+
     def photo(self):
         if not self.camera:
             return

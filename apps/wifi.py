@@ -305,6 +305,35 @@ class Wifi(App):
             self.facts.attach(label(key, "key"), 0, i, 1, 1)
             self.facts.attach(Gtk.Label(label=value, xalign=1, css_classes=["value"]), 1, i, 1, 1)
 
+    def tool_wifi_status(self, call_id):
+        if not self.nm.wireless_get_enabled():
+            return "Wi-Fi is off"
+        ap = self.dev.get_active_access_point()
+        return f"On {ssid_of(ap)}" if ap and self.dev.get_state() == NM.DeviceState.ACTIVATED else "Wi-Fi is on but not connected"
+
+    def tool_wifi_on(self, call_id):
+        self.radio(True)
+        return "Wi-Fi on"
+
+    def tool_wifi_off(self, call_id):
+        self.radio(False)
+        return "Wi-Fi off"
+
+    def tool_join_wifi(self, call_id, name):
+        saved = self.saved()
+        ssid = next((s for s in saved if s.casefold() == name.casefold()), None) or next((s for s in saved if name.casefold() in s.casefold()), None)
+        if not ssid:
+            return f"{name} isn't a saved network"
+        self.radio(True)
+        self.join(ssid, saved[ssid], None)
+        return f"Joining {ssid}"
+
+    def tool_disconnect_wifi(self, call_id):
+        if not self.dev.get_active_connection():
+            return "Not connected"
+        self.disconnect()
+        return "Disconnected"
+
     def disconnect(self):
         log("disconnect")
         self.dev.disconnect_async(None, None)

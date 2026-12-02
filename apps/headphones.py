@@ -319,6 +319,34 @@ class Headphones(App):
         self.undo.set_visible(False)
         self.hints()
 
+    def paired_devices(self):
+        return [(o.get_object_path(), o.get_interface(DEVICE), o.get_interface(BATTERY)) for o in self.om.get_objects() if o.get_interface(DEVICE) and value(o.get_interface(DEVICE), "Icon") in KINDS and value(o.get_interface(DEVICE), "Paired", False)]
+
+    def tool_connect_headphones(self, call_id, name=""):
+        found = [d for d in self.paired_devices() if name.casefold() in value(d[1], "Name", "").casefold()]
+        if not found:
+            return f"No paired headphones called {name}" if name else "No paired headphones"
+        path, dev, _ = found[0]
+        if value(dev, "Connected", False):
+            return f"{value(dev, 'Name')} is already connected"
+        self.connect_to(path, dev)
+        self.refresh()
+        return f"Connecting {value(dev, 'Name')}"
+
+    def tool_disconnect_headphones(self, call_id):
+        on = [d for d in self.paired_devices() if value(d[1], "Connected", False)]
+        for path, dev, _ in on:
+            dev.call("Disconnect", None, 0, 20000, None, None)
+        return f"Disconnected {value(on[0][1], 'Name')}" if on else "No headphones are connected"
+
+    def tool_headphones_status(self, call_id):
+        on = [d for d in self.paired_devices() if value(d[1], "Connected", False)]
+        if not on:
+            return "No headphones are connected"
+        _, dev, battery = on[0]
+        level = value(battery, "Percentage") if battery else None
+        return f"{value(dev, 'Name')} connected" + (f", battery {level}%" if level is not None else "")
+
     def shown(self, active):
         if not active and self.search:
             self.find(False)

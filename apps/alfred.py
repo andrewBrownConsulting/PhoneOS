@@ -441,7 +441,7 @@ class Alfred(App):
 
     def warm(self):
         started = time.monotonic()
-        for base in [SERVER] + [HOME_BRAIN] * home_up():
+        for base in [HOME_BRAIN] * home_up() + [SERVER]:
             try:
                 self.act(None, base=base)
             except (OSError, ValueError, KeyError) as e:

@@ -247,6 +247,21 @@ class Notes(App):
         self.hints()
         return False
 
+    def tool_new_note(self, call_id, text):
+        NOTES.mkdir(exist_ok=True)
+        lines = text.strip().split("\n", 1)
+        path = NOTES / f"{datetime.now():%Y%m%d-%H%M%S}.md"
+        path.write_text(f"# {lines[0]}\n" + (lines[1].strip() + "\n" if len(lines) > 1 else ""))
+        self.open(Note(path))
+        return f"Noted: {lines[0]}"
+
+    def tool_read_note(self, call_id, words=""):
+        notes = sorted((Note(p) for p in NOTES.glob("*.md")), key=lambda n: n.when, reverse=True)
+        hit = next((n for n in notes if all(w in n.path.read_text().casefold() for w in words.casefold().split())), None)
+        if not hit:
+            return f"No note mentions {words}" if words else "There are no notes"
+        return " ".join(line.strip("# ") for line in hit.path.read_text().splitlines() if line.strip())
+
     def shown(self, active):
         if not active and self.pages.get_visible_child_name() == "edit":
             self.keyboard(False)
