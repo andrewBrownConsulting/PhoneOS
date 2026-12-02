@@ -130,7 +130,7 @@ class Alfred(App):
         self.add_action(summon)
         self.summon_state = Gio.SimpleAction.new_stateful("summon-state", None, GLib.Variant("a{ss}", {}))
         self.add_action(self.summon_state)
-        self.summoned, self.calls, self.clearing = False, {}, 0
+        self.summoned, self.calls, self.clearing, self.asking = False, {}, 0, 0
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.bus.signal_subscribe(None, "org.gtk.Actions", "Changed", None, None, 0, self.tool_changed)
 
@@ -337,6 +337,8 @@ class Alfred(App):
         log(f"heard {text!r} {time.monotonic() - self.released:.2f}s after release")
         if self.summoned:
             self.listening = False
+            if not keep:
+                return False
             return self.ask(text) if text else self.show_summon("", "Didn't catch that", "", READ_S) and False
         if self.guess:
             self.bubbles.remove(self.guess)
@@ -367,15 +369,18 @@ class Alfred(App):
             self.show_summon("Listening", "", "listen")
             self.listen()
         elif what in ("end", "cancel") and self.summoned and self.recorder:
-            self.show_summon("Thinking" if what == "end" else "", "", "loading" if what == "end" else "")
+            self.show_summon("Thinking" if what == "end" else "Cancelled", "", "loading" if what == "end" else "", 0 if what == "end" else 1)
             self.heard(what == "end")
-            if what == "cancel":
-                self.end_summon()
+        elif what == "cancel" and self.summoned:
+            self.asking += 1
+            log("summon cancelled")
+            self.show_summon("Cancelled", "", "", 1)
         elif what == "dismiss":
             self.end_summon()
 
     def show_summon(self, label, text, cls, seconds=0):
-        self.summon_state.set_state(GLib.Variant("a{ss}", {"label": label, "text": text, "class": cls, "edges": "0"}))
+        cancel = {"up": "process-stop-symbolic"} if label in ("Listening", "Thinking") else {}
+        self.summon_state.set_state(GLib.Variant("a{ss}", {"label": label, "text": text, "class": cls, "edges": "0", **cancel}))
         if self.clearing:
             GLib.source_remove(self.clearing)
             self.clearing = 0
@@ -390,18 +395,20 @@ class Alfred(App):
 
     def ask(self, text):
         self.show_summon("Thinking", text, "loading")
-        threading.Thread(target=self.answer_summon, args=(text,), daemon=True).start()
+        self.asking += 1
+        threading.Thread(target=self.answer_summon, args=(text, self.asking), daemon=True).start()
         return False
 
-    def answer_summon(self, text):
+    def answer_summon(self, text, asking):
         try:
-            reply = self.act(text)
+            reply = self.act(text, asking)
         except (OSError, ValueError, KeyError) as e:
             log(f"summon failed: {e}")
             reply = "Sorry, I couldn't do that"
-        GLib.idle_add(self.replied, text, reply)
+        if asking == self.asking:
+            GLib.idle_add(self.replied, text, reply)
 
-    def act(self, text):
+    def act(self, text, asking=None):
         if not start_server():
             return "My model isn't running"
         tools, owners = catalogue()
@@ -412,7 +419,7 @@ class Alfred(App):
         message = json.loads(urllib.request.urlopen(request, timeout=300).read())["choices"][0]["message"]
         for call in message.get("tool_calls") or []:
             name = call["function"]["name"]
-            if name in owners:
+            if name in owners and asking == self.asking:
                 return self.use(name, json.loads(call["function"].get("arguments") or "{}"), *owners[name])
         return (message.get("content") or "").strip() or "I'm not sure how to help with that"
 

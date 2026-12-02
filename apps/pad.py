@@ -163,6 +163,9 @@ class Pad:
 
     def send(self, gesture):
         log(f"send {gesture}")
+        if self.summon:
+            what = "cancel" if gesture == "back" else "dismiss"
+            return self.bus.call("org.phoneos.Alfred", "/org/phoneos/Alfred", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("summon", [GLib.Variant("s", what)], {})), None, 0, -1, None, None)
         if gesture == "home":
             open_app("org.phoneos.Home")
         elif self.group or self.follow(focused()):
@@ -170,10 +173,6 @@ class Pad:
 
     def begin(self, gesture, x, y):
         self.stop_glide()
-        if self.summon:
-            self.mode = "cancelled"
-            self.bus.call("org.phoneos.Alfred", "/org/phoneos/Alfred", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("summon", [GLib.Variant("s", "dismiss")], {})), None, 0, -1, None, None)
-            return
         self.x, self.y, self.rest, self.mode, self.trail = x, y, None, None, []
         self.bottom = y > self.win.get_height() - EDGE
         self.timer = GLib.timeout_add(HOLD_MS, self.held)
