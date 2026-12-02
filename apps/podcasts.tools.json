@@ -14,6 +14,9 @@
      "parameters": {"type": "object", "properties": {"speed": {"type": "number", "description": "Speed, such as 1.5"}}, "required": ["speed"]}},
     {"name": "podcast_sleep", "description": "Stop the podcast after some minutes, or at the end of the episode.",
      "parameters": {"type": "object", "properties": {"minutes": {"type": "integer", "description": "Minutes; leave out to stop at the end of the episode"}}, "required": []}},
+    {"name": "podcast_section", "description": "Jump to a section (chapter) of the playing podcast episode: next, previous, a number, or words from its title.",
+     "parameters": {"type": "object", "properties": {"section": {"type": "string", "description": "next, previous, a section number, or words from the section title"}}, "required": ["section"]}},
+    {"name": "list_sections", "description": "Read out the sections (chapters) of the playing podcast episode.", "parameters": {"type": "object", "properties": {}}},
     {"name": "new_podcasts", "description": "Say which podcast episodes are new this week.", "parameters": {"type": "object", "properties": {}}}
   ]
 }

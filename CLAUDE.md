@@ -11,7 +11,7 @@ the least code possible. No code comments.
 - Programs (apps/): statusbar.py and pad.py (layer-shell bands), buttons.py (power and volume keys from Sway
   nop bindings, the volume bar, volume up + power within 0.6 s = screenshot to ~/Pictures; Sway drops one release
   in a key combo, so combos go by press times), home.py, camera.py, gallery.py, notes.py and podcasts.py
-  (apps; podcasts fetches RSS feeds directly, finds shows through the iTunes search API, streams with playbin + scaletempo, skips chapters titled as ads), settings.py (Train my voice; Sound: a 5-band EQ per output), sound.py (the EQ: PipeWire filter-chain
+  (apps; podcasts fetches RSS feeds directly, finds shows through the iTunes search API, streams with playbin + scaletempo; sections come from podcast:chapters or the timestamps in the episode notes, a swipe down lists them with speed and sleep, chapters titled as ads are skipped), settings.py (Train my voice; Sound: a 5-band EQ per output), sound.py (the EQ: PipeWire filter-chain
   smart filters in front of the speaker, wired and Bluetooth sinks, written to ~/.config/pipewire from
   ~/.config/phoneos/eq.json, changed live with pw-cli; the speaker also has a fixed measured correction),
   phoneos.py (shared: units, style, Sway helpers, the App base). Keyboard: squeekboard (off the shelf,

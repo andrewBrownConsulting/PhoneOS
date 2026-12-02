@@ -1,4 +1,5 @@
 import hashlib
+import html
 import json
 import re
 import sys
@@ -23,6 +24,7 @@ AGENT = {"User-Agent": "PhoneOS-Podcasts/1.0"}
 SPEEDS = (1.0, 1.2, 1.5, 1.8, 2.0)
 SLEEPS = (None, 15, 30, 60, "end")
 BACK_S, FORWARD_S, SAVE_S, FRESH_S, UNDO_S, DONE_S, LAND_S = 15, 30, 5, 1800, 6, 30, 5
+LONG, SHORT = re.compile(r"(\d{2}):(\d{2}):(\d{2})"), re.compile(r"(?<![\d:])()(\d{1,2}):(\d{2})(?![\d:])")
 SPONSOR = re.compile(r"\b(ads?|advert\w*|sponsor\w*|promo\w*|ad break)\b", re.I)
 CSS = f"""
 .crumb {{ color: #66667a; font-size: {12 * U}px; margin: {16 * U}px {24 * U}px 0; }}
@@ -72,6 +74,20 @@ def stamp(text):
         return 0
 
 
+def sections(notes):
+    text = html.unescape(re.sub(r"<(br|/p|p|li|/li)[^>]*>", "\n", notes or "", flags=re.I))
+    text, found = re.sub(r"<[^>]+>", "", text), []
+    stamp = LONG if len(LONG.findall(text)) >= 3 else SHORT
+    for line in text.splitlines():
+        marks = list(stamp.finditer(line))
+        for i, mark in enumerate(marks):
+            title = line[mark.end():marks[i + 1].start() if i + 1 < len(marks) else None]
+            title = re.split(r"(?<=[a-z])(?=[A-Z]{2})|https?://", title)[0].strip(" -–—:|·()[]\t")
+            found.append((int(mark[1] or 0) * 3600 + int(mark[2]) * 60 + int(mark[3]), title[:80]))
+    starts = [start for start, _ in found]
+    return found if len(found) >= 3 and starts == sorted(starts) and starts[0] < 120 else []
+
+
 def parse(xml):
     channel = ET.fromstring(xml).find("channel")
     image = channel.find("itunes:image", NS)
@@ -81,7 +97,8 @@ def parse(xml):
         if enclosure is None or not enclosure.get("url"):
             continue
         chapters = item.find("podcast:chapters", NS)
-        episodes.append({"guid": (item.findtext("guid") or enclosure.get("url")).strip(), "title": (item.findtext("title") or "").strip(), "url": enclosure.get("url"),
+        notes = item.findtext("{http://purl.org/rss/1.0/modules/content/}encoded") or item.findtext("description") or item.findtext("itunes:summary", "", NS)
+        episodes.append({"sections": sections(notes), "guid": (item.findtext("guid") or enclosure.get("url")).strip(), "title": (item.findtext("title") or "").strip(), "url": enclosure.get("url"),
                          "date": stamp(item.findtext("pubDate")), "length": seconds(item.findtext("itunes:duration", "", NS)), "chapters": chapters.get("url") if chapters is not None else None})
     episodes.sort(key=lambda e: e["date"], reverse=True)
     return {"title": (channel.findtext("title") or "").strip(), "art": image.get("href") if image is not None else channel.findtext("image/url"), "episodes": episodes}
@@ -139,7 +156,7 @@ class Podcasts(App):
             cached = CACHE / f"{key(show['feed'])}.json"
             if cached.exists():
                 self.feeds[show["feed"]] = json.loads(cached.read_text())
-        self.items = {"home": [], "show": [], "search": []}
+        self.items = {"home": [], "show": [], "search": [], "sections": []}
         self.at = {page: None for page in self.items}
         self.lists, self.scrolls, self.notes = {}, {}, {}
         self.show_feed, self.came_from, self.removed, self.undo_timer = None, "home", None, 0
@@ -153,7 +170,7 @@ class Podcasts(App):
         bus.connect("message::error", self.failed)
         bus.connect("message::async-done", lambda *_: self.started())
         self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=150, vexpand=True)
-        for page, crumb, heading in (("home", "", "Podcasts"), ("show", "Podcasts", ""), ("search", "Podcasts", "Add a show")):
+        for page, crumb, heading in (("home", "", "Podcasts"), ("show", "Podcasts", ""), ("search", "Podcasts", "Add a show"), ("sections", "Now playing", "Sections")):
             self.pages.add_named(self.list_page(page, crumb, heading), page)
         self.pages.add_named(self.now_page(), "now")
         if self.data["now"]:
@@ -285,6 +302,15 @@ class Podcasts(App):
             return box
         elif kind == "unsubscribe":
             texts.append(label("Unsubscribe", "name"))
+        elif kind == "section":
+            playing = self.chapter(self.position()) == item["at"]
+            texts.append(label(clock(item["start"]) + ("   Playing" if playing else ""), "new" if playing else "small"))
+            texts.append(label(item["title"] or f"Section {item['at'] + 1}", "name"))
+        elif kind in ("speed", "sleep"):
+            texts.append(label("Speed" if kind == "speed" else "Sleep timer", "name"))
+            box.append(texts)
+            box.append(label(f"{self.rate:g}×" if kind == "speed" else self.sleep_text() or "Off", "small"))
+            return box
         elif kind == "result":
             r = item["result"]
             box.append(self.thumb(r["art"]))
@@ -332,6 +358,8 @@ class Podcasts(App):
             return
         self.feeds[feed] = result
         (CACHE / f"{key(feed)}.json").write_text(json.dumps(result))
+        if self.data["now"] and self.data["now"]["feed"] == feed and not self.chapters and (e := self.current()):
+            self.chapters = [tuple(c) for c in e.get("sections", [])]
         show = self.show_of(feed)
         if show in self.data["shows"] and (show["title"] != result["title"] or not show.get("art")):
             show["title"], show["art"] = result["title"] or show["title"], show.get("art") or result["art"]
@@ -433,12 +461,31 @@ class Podcasts(App):
             self.open_show(item["feed"])
         elif kind == "unsubscribe":
             self.unsubscribe(self.show_feed)
+        elif kind == "section":
+            self.seek(item["start"])
+            self.store()
+            self.show_page("now")
+        elif kind == "speed":
+            self.speed()
+            self.open_sections(at)
+        elif kind == "sleep":
+            self.snooze()
+            self.open_sections(at)
         elif kind == "result":
             self.subscribe(item["result"])
             self.open_show(item["result"]["feed"])
         else:
             self.play(item["feed"], item["ep"])
             self.show_page("now")
+
+    def open_sections(self, at=None):
+        self.fill("sections", [{"kind": "section", "at": i, "start": start, "title": title} for i, (start, title) in enumerate(self.chapters)] + [{"kind": "speed"}, {"kind": "sleep"}])
+        here = self.chapter(self.position())
+        self.highlight("sections", at if at is not None else here if here is not None else 0)
+        self.show_page("sections")
+
+    def sleep_text(self):
+        return f"Sleep in {max(int((self.sleep_at - time.monotonic()) / 60) + 1, 1)} min" if self.sleep_at else "Sleep at the end" if self.sleep == "end" else ""
 
     def current(self):
         now = self.data["now"]
@@ -466,7 +513,7 @@ class Podcasts(App):
         self.np_show.set_label(show["title"])
         self.art.set_paintable(None)
         self.show_art(self.art, show.get("art"))
-        self.chapters = []
+        self.chapters = [tuple(c) for c in e.get("sections", [])]
         if e.get("chapters"):
             background(lambda: json.loads(fetch(e["chapters"])).get("chapters", []), lambda r: self.got_chapters(e, r))
 
@@ -595,8 +642,7 @@ class Podcasts(App):
         if self.playing and self.scrub is None and now is not None and SPONSOR.search(self.chapters[now][1]) and now + 1 < len(self.chapters):
             log(f"skipped chapter {self.chapters[now][1]}")
             self.seek(self.chapters[now + 1][0])
-        left = f"Sleep in {max(int((self.sleep_at - time.monotonic()) / 60) + 1, 1)} min" if self.sleep_at else "Sleep at the end" if self.sleep == "end" else ""
-        self.chips.set_label("   ".join(x for x in (f"{self.rate:g}×", left) if x))
+        self.chips.set_label("   ".join(x for x in (f"{self.rate:g}×", self.sleep_text()) if x))
         if self.sleep_at and time.monotonic() >= self.sleep_at:
             self.sleep, self.sleep_at = None, None
             self.toggle(False)
@@ -608,7 +654,7 @@ class Podcasts(App):
     def show_page(self, page):
         if page == "now" and not self.current():
             page = "home"
-        if page == "now" and self.pages.get_visible_child_name() != "now":
+        if page == "now" and self.pages.get_visible_child_name() in ("home", "show", "search"):
             self.came_from = self.pages.get_visible_child_name()
         self.pages.set_visible_child_name(page)
         if page == "search" and not self.items["search"]:
@@ -638,11 +684,11 @@ class Podcasts(App):
         page = self.pages.get_visible_child_name()
         if page == "now":
             return self.hint(tap="media-playback-pause-symbolic" if self.playing else "media-playback-start-symbolic", left="media-seek-backward-symbolic",
-                             right="media-seek-forward-symbolic", down="power-profile-performance-symbolic", hold="night-light-symbolic", slide="slow")
+                             right="media-seek-forward-symbolic", down="view-list-symbolic", hold="night-light-symbolic", slide="slow")
         at = self.at.get(page)
         kind = self.items[page][at]["kind"] if at is not None else None
         tap = {"episode": "media-playback-start-symbolic", "add": "list-add-symbolic", "result": "list-add-symbolic", "undo": "edit-undo-symbolic",
-               "unsubscribe": "user-trash-symbolic"}.get(kind, "go-next-symbolic" if kind else "input-keyboard-symbolic" if page == "search" else "")
+               "unsubscribe": "user-trash-symbolic", "section": "media-playback-start-symbolic", "speed": "power-profile-performance-symbolic", "sleep": "night-light-symbolic"}.get(kind, "go-next-symbolic" if kind else "input-keyboard-symbolic" if page == "search" else "")
         self.hint(tap=tap, navigate="1")
 
     def gesture(self, gesture):
@@ -652,7 +698,7 @@ class Podcasts(App):
                 return open_app("org.phoneos.Home")
             self.win.set_focus(None)
             self.keyboard(False)
-            return self.show_page(self.came_from if page == "now" else "home")
+            return self.show_page(self.came_from if page == "now" else "now" if page == "sections" else "home")
         if page == "now":
             if gesture == "tap":
                 self.toggle()
@@ -661,7 +707,7 @@ class Podcasts(App):
             elif gesture == "right":
                 self.jump(FORWARD_S)
             elif gesture == "down":
-                self.speed()
+                self.open_sections()
             elif gesture == "hold":
                 self.snooze()
             elif gesture.startswith("slide"):
@@ -749,6 +795,30 @@ class Podcasts(App):
     def tool_podcast_sleep(self, call_id, minutes=0):
         self.snooze(int(minutes) if minutes else "end")
         return f"Stopping in {int(minutes)} minutes" if minutes else "Stopping at the end of this episode"
+
+    def tool_podcast_section(self, call_id, section):
+        if not self.current() or not self.chapters:
+            return "This episode has no sections"
+        here, wanted = self.chapter(self.position()) or 0, section.casefold().strip()
+        if wanted in ("next", "previous", "back", "last", "start", "again"):
+            at = here + 1 if wanted == "next" else here if wanted in ("start", "again") else here - 1
+        elif wanted.isdigit():
+            at = int(wanted) - 1
+        else:
+            at = next((i for i, (_, title) in enumerate(self.chapters) if wanted in title.casefold()), None)
+            if at is None:
+                words = set(re.findall(r"\w+", wanted))
+                at = max(range(len(self.chapters)), key=lambda i: len(words & set(re.findall(r"\w+", self.chapters[i][1].casefold()))))
+        at = min(max(at, 0), len(self.chapters) - 1)
+        self.seek(self.chapters[at][0])
+        self.toggle(True)
+        self.show_page("now")
+        return f"Section {at + 1}: {self.chapters[at][1]}"
+
+    def tool_list_sections(self, call_id):
+        if not self.chapters:
+            return "This episode has no sections"
+        return "; ".join(f"{i + 1}. {title} at {clock(start)}" for i, (start, title) in enumerate(self.chapters))
 
     def tool_new_podcasts(self, call_id):
         fresh = [(self.show_of(f)["title"], e["title"]) for f, feed in self.feeds.items() for e in feed["episodes"][:5] if self.fresh(f, e)]
