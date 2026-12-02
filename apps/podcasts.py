@@ -1,4 +1,5 @@
 import hashlib
+import math
 import html
 import json
 import re
@@ -49,6 +50,9 @@ progressbar trough {{ background: #2a2a38; border-radius: 999px; min-height: {4 
 progressbar progress {{ background: #ffffff; border-radius: 999px; min-height: {4 * U}px; min-width: 0; border: none; }}
 list progressbar trough, list progressbar progress {{ min-height: {3 * U}px; }}
 list progressbar progress {{ background: #3b82f6; }}
+.bar {{ margin: 0 {24 * U}px; }}
+.part {{ color: #ffffff; font-size: {15 * U}px; font-weight: 700; margin: 0 {24 * U}px; }}
+.after {{ color: #7a7a8c; font-size: {13 * U}px; margin: {2 * U}px {24 * U}px 0; }}
 .times {{ color: #9a9aa8; font-size: {12 * U}px; font-feature-settings: "tnum"; margin: {8 * U}px {24 * U}px; }}
 entry {{ background: #1c1c26; color: #ffffff; border: none; border-radius: {12 * U}px; min-height: {48 * U}px; padding: 0 {12 * U}px; margin: {6 * U}px {24 * U}px; font-size: {18 * U}px; caret-color: #3b82f6; }}
 """
@@ -208,18 +212,21 @@ class Podcasts(App):
         self.art = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, css_classes=["art"], overflow=Gtk.Overflow.HIDDEN, vexpand=True)
         self.np_title = Gtk.Label(wrap=True, lines=2, ellipsize=Pango.EllipsizeMode.END, justify=Gtk.Justification.CENTER, css_classes=["title"])
         self.np_show = Gtk.Label(ellipsize=Pango.EllipsizeMode.END, css_classes=["show"])
-        self.bar = Gtk.ProgressBar()
+        self.bar = Gtk.DrawingArea(content_height=int(10 * U), css_classes=["bar"])
+        self.bar.set_draw_func(self.draw_bar)
+        self.bar_at = 0
         self.times = [Gtk.Label(), Gtk.Label(ellipsize=Pango.EllipsizeMode.END), Gtk.Label()]
         row = Gtk.CenterBox(css_classes=["times"], start_widget=self.times[0], center_widget=self.times[1], end_widget=self.times[2])
+        self.part = Gtk.Label(ellipsize=Pango.EllipsizeMode.END, css_classes=["part"])
+        self.after = Gtk.Label(ellipsize=Pango.EllipsizeMode.END, css_classes=["after"])
         self.chips = Gtk.Label(css_classes=["chips"])
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        for widget in (self.art, self.np_title, self.np_show, self.bar, row, self.chips):
+        for widget in (self.art, self.np_title, self.np_show, self.bar, row, self.part, self.after, self.chips):
             box.append(widget)
         return box
 
     def thumb(self, url, size=48):
-        picture = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, css_classes=["thumb"], overflow=Gtk.Overflow.HIDDEN)
-        picture.set_size_request(int(size * U), int(size * U))
+        picture = Gtk.Image(pixel_size=int(size * U), css_classes=["thumb"], overflow=Gtk.Overflow.HIDDEN, valign=Gtk.Align.CENTER)
         self.show_art(picture, url)
         return picture
 
@@ -228,11 +235,11 @@ class Podcasts(App):
             return
         path = CACHE / f"{key(url)}.img"
         if path.exists():
-            return picture.set_paintable(Gdk.Texture.new_from_filename(str(path)))
+            return picture.set_from_paintable(Gdk.Texture.new_from_filename(str(path))) if isinstance(picture, Gtk.Image) else picture.set_paintable(Gdk.Texture.new_from_filename(str(path)))
 
         def got(result):
             if not isinstance(result, Exception):
-                picture.set_paintable(Gdk.Texture.new_from_filename(str(path)))
+                self.show_art(picture, url)
 
         background(lambda: path.write_bytes(fetch(url)), got)
 
@@ -625,6 +632,31 @@ class Podcasts(App):
         part.replace(DATA)
         self.saved = time.monotonic()
 
+    def draw_bar(self, area, cr, w, h):
+        total = self.total()
+        starts = [start / total for start, _ in self.chapters if 0 < start < total] if self.chapters else []
+        edges = [0, *starts, 1]
+        here = max((i for i in range(len(edges) - 1) if edges[i] <= self.bar_at), default=0)
+        gap = 3 * U if len(edges) > 2 else 0
+        for i in range(len(edges) - 1):
+            x0, x1 = edges[i] * w + (gap / 2 if i else 0), edges[i + 1] * w - (gap / 2 if i + 1 < len(edges) - 1 else 0)
+            if x1 - x0 < 1:
+                continue
+            tall = (6 if i == here and gap else 4) * U
+            y = (h - tall) / 2
+            for colour, right in (((0.165, 0.165, 0.220), x1), ((1, 1, 1), min(x1, self.bar_at * w))):
+                if right > x0:
+                    cr.set_source_rgb(*colour)
+                    r = min(tall / 2, (right - x0) / 2)
+                    cr.new_sub_path()
+                    cr.arc(x0 + r, y + r, r, math.pi / 2, 3 * math.pi / 2)
+                    cr.arc(right - r, y + r, r, 3 * math.pi / 2, math.pi / 2)
+                    cr.close_path()
+                    cr.fill()
+                    cr.new_path()
+                    cr.rectangle(x0 + r, y, max(right - x0 - 2 * r, 0), tall)
+                    cr.fill()
+
     def chapter(self, at):
         started = [i for i, (start, _) in enumerate(self.chapters) if start <= at]
         return started[-1] if started else None
@@ -634,11 +666,17 @@ class Podcasts(App):
         if not e:
             return True
         at, total = self.position() if self.scrub is None else self.scrub, self.total()
-        self.bar.set_fraction(min(at / total, 1))
+        self.bar_at = min(at / total, 1)
+        self.bar.queue_draw()
         self.times[0].set_label(clock(at))
         self.times[2].set_label("-" + clock(total - at))
         now = self.chapter(at)
-        self.times[1].set_label(f"{self.chapters[now][1]}" if now is not None else time.strftime("%-d %B %Y", time.localtime(e["date"])) if e["date"] else "")
+        self.times[1].set_label(f"{now + 1} of {len(self.chapters)}" if now is not None else time.strftime("%-d %B %Y", time.localtime(e["date"])) if e["date"] else "")
+        self.part.set_label(self.chapters[now][1] if now is not None else "")
+        self.part.set_visible(now is not None)
+        upcoming = self.chapters[now + 1] if now is not None and now + 1 < len(self.chapters) else None
+        self.after.set_label(f"Next · {upcoming[1]} · in {clock((upcoming[0] - at) / self.rate)}" if upcoming else "")
+        self.after.set_visible(bool(upcoming))
         if self.playing and self.scrub is None and now is not None and SPONSOR.search(self.chapters[now][1]) and now + 1 < len(self.chapters):
             log(f"skipped chapter {self.chapters[now][1]}")
             self.seek(self.chapters[now + 1][0])
