@@ -367,6 +367,7 @@ class Podcasts(App):
         (CACHE / f"{key(feed)}.json").write_text(json.dumps(result))
         if self.data["now"] and self.data["now"]["feed"] == feed and not self.chapters and (e := self.current()):
             self.chapters = [tuple(c) for c in e.get("sections", [])]
+            self.hints()
         show = self.show_of(feed)
         if show in self.data["shows"] and (show["title"] != result["title"] or not show.get("art")):
             show["title"], show["art"] = result["title"] or show["title"], show.get("art") or result["art"]
@@ -527,6 +528,7 @@ class Podcasts(App):
     def got_chapters(self, e, result):
         if e is self.current() and not isinstance(result, Exception):
             self.chapters = [(c.get("startTime", 0), c.get("title", "")) for c in result if c.get("toc", True) is not False]
+            self.hints()
 
     def load(self, at):
         e = self.current()
@@ -571,6 +573,17 @@ class Podcasts(App):
         if self.current():
             self.seek(self.position() + by)
             self.store()
+
+    def skip(self, way):
+        if not self.chapters:
+            return self.jump(FORWARD_S if way > 0 else -BACK_S)
+        at = self.position()
+        here = self.chapter(at) or 0
+        target = here + 1 if way > 0 else here - 1 if at - self.chapters[here][0] < 3 else here
+        if target >= len(self.chapters):
+            return self.jump(FORWARD_S)
+        self.seek(self.chapters[max(target, 0)][0])
+        self.store()
 
     def toggle(self, playing=None):
         if not self.current():
@@ -721,8 +734,8 @@ class Podcasts(App):
     def hints(self):
         page = self.pages.get_visible_child_name()
         if page == "now":
-            return self.hint(tap="media-playback-pause-symbolic" if self.playing else "media-playback-start-symbolic", left="media-seek-backward-symbolic",
-                             right="media-seek-forward-symbolic", down="view-list-symbolic", hold="night-light-symbolic", slide="slow")
+            return self.hint(tap="media-playback-pause-symbolic" if self.playing else "media-playback-start-symbolic", left="media-skip-backward-symbolic" if self.chapters else "media-seek-backward-symbolic",
+                             right="media-skip-forward-symbolic" if self.chapters else "media-seek-forward-symbolic", down="view-list-symbolic", hold="night-light-symbolic", slide="slow")
         at = self.at.get(page)
         kind = self.items[page][at]["kind"] if at is not None else None
         tap = {"episode": "media-playback-start-symbolic", "add": "list-add-symbolic", "result": "list-add-symbolic", "undo": "edit-undo-symbolic",
@@ -740,10 +753,8 @@ class Podcasts(App):
         if page == "now":
             if gesture == "tap":
                 self.toggle()
-            elif gesture == "left":
-                self.jump(-BACK_S)
-            elif gesture == "right":
-                self.jump(FORWARD_S)
+            elif gesture in ("left", "right"):
+                self.skip(1 if gesture == "right" else -1)
             elif gesture == "down":
                 self.open_sections()
             elif gesture == "hold":
