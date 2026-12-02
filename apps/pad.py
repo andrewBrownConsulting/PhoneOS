@@ -205,7 +205,11 @@ class Pad:
         sheet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=int(SCREEN.width - 16 * U), css_classes=["sheet"])
         for widget in (Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["handle", "grip"]), head, self.scroller):
             sheet.append(widget)
-        self.sheet = band(sheet, "bottom", -1, show=False, exclusive=False)
+        self.edge = Gtk.DrawingArea(can_target=False)
+        self.edge.set_draw_func(self.draw_edge)
+        framed = Gtk.Overlay(child=sheet)
+        framed.add_overlay(self.edge)
+        self.sheet = band(framed, "bottom", -1, show=False, exclusive=False)
         self.sheet.add_css_class("floating")
         Layer.set_margin(self.sheet, Layer.Edge.BOTTOM, SCREEN.height // 3 - int(8 * U))
         for edge in (Layer.Edge.LEFT, Layer.Edge.RIGHT):
@@ -240,6 +244,7 @@ class Pad:
             self.draining = 0
         self.left = 1 if seconds > 0 else 0
         self.ring.queue_draw()
+        self.edge.queue_draw()
         if seconds > 0:
             self.drain_end, self.drain_s = time.monotonic() + seconds, seconds
             self.draining = self.ring.add_tick_callback(self.drained)
@@ -247,6 +252,7 @@ class Pad:
     def drained(self, *_):
         self.left = max(self.drain_end - time.monotonic(), 0) / self.drain_s
         self.ring.queue_draw()
+        self.edge.queue_draw()
         if self.left:
             return True
         self.draining = 0
@@ -383,23 +389,9 @@ class Pad:
             return
         if not self.progress and not self.spinner and not self.left:
             return
-        m, r = 8 * U + 1, 32 * U - 1
-        q = 0 if self.pad.has_css_class("joined") else r
-        l, t, rt, b = m, m, w - m, h - m
-        cr.move_to(w / 2, t)
-        cr.arc(rt - q, t + q, q, -math.pi / 2, 0)
-        cr.arc(rt - r, b - r, r, 0, math.pi / 2)
-        cr.arc(l + r, b - r, r, math.pi / 2, math.pi)
-        cr.arc(l + q, t + q, q, math.pi, 3 * math.pi / 2)
-        cr.close_path()
-        perimeter = 2 * (rt - l) + 2 * (b - t) - 4 * (r + q) + math.pi * (r + q)
-        cr.set_line_width(3 * U)
-        cr.set_line_cap(1)
+        perimeter = self.outline(cr, w, h)
         if self.left and not self.progress:
-            cr.set_source_rgb(0.231, 0.510, 0.965)
-            cr.set_dash([self.left * perimeter, perimeter])
-            cr.stroke()
-            return
+            return self.countdown(cr, perimeter)
         if self.progress:
             cr.set_source_rgb(0.973, 0.443, 0.443)
             cr.set_dash([self.progress * perimeter, perimeter])
@@ -413,6 +405,31 @@ class Pad:
             cr.set_dash([piece, perimeter - piece], perimeter - (head - (i + 1) * piece) % perimeter)
             cr.stroke_preserve()
         cr.new_path()
+
+    def outline(self, cr, w, h):
+        m, r = 9.5 * U, 30.5 * U
+        joined = self.pad.has_css_class("joined")
+        l, t, rt, b = m, m - (self.edge.get_height() if joined else 0), w - m, h - m
+        cr.move_to(w / 2, t)
+        cr.arc(rt - r, t + r, r, -math.pi / 2, 0)
+        cr.arc(rt - r, b - r, r, 0, math.pi / 2)
+        cr.arc(l + r, b - r, r, math.pi / 2, math.pi)
+        cr.arc(l + r, t + r, r, math.pi, 3 * math.pi / 2)
+        cr.close_path()
+        cr.set_line_width(3 * U)
+        cr.set_line_cap(1)
+        return 2 * (rt - l) + 2 * (b - t) - 8 * r + 2 * math.pi * r
+
+    def countdown(self, cr, perimeter):
+        cr.set_source_rgb(0.231, 0.510, 0.965)
+        cr.set_dash([self.left * perimeter, perimeter])
+        cr.stroke()
+
+    def draw_edge(self, area, cr, w, h):
+        if not self.left:
+            return
+        cr.translate(-8 * U, h - 8 * U)
+        self.countdown(cr, self.outline(cr, SCREEN.width, SCREEN.height // 3))
 
     def stop_timer(self):
         if self.timer:
