@@ -18,6 +18,8 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gst, Gtk, Pango
 SERVERS = [("http://192.168.1.158:8090", 0.8), ("https://listen.andrewb.site", 4)]
 SESSION = Path.home() / ".config/PhoneOS/home-music"
 COVERS = Path.home() / ".cache/phoneos/music/covers"
+CATALOGUE = Path.home() / ".cache/phoneos/music/catalogue.json"
+SONG_SCORE, ARTIST_SCORE, SHOWN = 75, 80, 50
 COOKIE = "hm_session"
 FILLER = {"playlist", "music", "songs", "song", "some", "my", "the", "a"}
 LISTS = ("menu", "search", "playlists", "songs")
@@ -129,7 +131,67 @@ class Server:
 
 
 def song_of(entry):
-    return {"id": str(entry["id"]), "title": entry.get("title", ""), "artist": entry.get("artist", ""), "album": entry.get("album", ""), "duration": entry.get("duration", 0), "cover": entry.get("coverArt")}
+    return {"id": str(entry["id"]), "title": entry.get("title", ""), "artist": entry.get("artist", ""), "album": entry.get("album", ""), "duration": entry.get("duration", 0), "cover": entry.get("coverArt"), "album_id": entry.get("albumId") or entry.get("parent")}
+
+
+def fetch_catalogue(server):
+    songs, offset = [], 0
+    while True:
+        page = server.sub("search3", query="", artistCount=0, albumCount=0, songCount=500, songOffset=offset).get("searchResult3", {}).get("song", [])
+        songs += [song_of(e) for e in page]
+        offset += 500
+        if len(page) < 500:
+            return songs
+
+
+class Catalogue:
+    def __init__(self, songs):
+        import numpy
+        from rapidfuzz import utils
+        self.songs = songs
+        albums = {}
+        for song in songs:
+            albums.setdefault(song["album_id"], {"id": song["album_id"], "name": song["album"], "artist": song["artist"]})
+        self.albums = [a for a in albums.values() if a["id"]]
+        texts = [f"{s['title']} {s['artist']}" for s in songs] + [f"{a['name']} {a['artist']}" for a in self.albums]
+        words = [utils.default_process(t).split() for t in texts]
+        self.vocab = sorted({w for ws in words for w in ws})
+        index = {w: i for i, w in enumerate(self.vocab)}
+        self.keys = [numpy.array([index[w] for w in ws] or [0]) for ws in words]
+        self.titles = [utils.default_process(s["title"]) for s in songs] + [utils.default_process(a["name"]) for a in self.albums]
+        counts = {}
+        for song in songs:
+            counts[song["artist"]] = counts.get(song["artist"], 0) + 1
+        self.artists, self.counts = sorted(counts), counts
+
+    def search(self, text):
+        import numpy
+        from rapidfuzz import fuzz, process, utils
+        wanted = utils.default_process(text)
+        typed = wanted.split()
+        if not typed:
+            return []
+        close = process.cdist(typed, self.vocab, scorer=fuzz.ratio)
+        for row, word in enumerate(typed):
+            if len(word) >= 3:
+                close[row, [i for i, v in enumerate(self.vocab) if v.startswith(word)]] = 95
+        ranked = []
+        for i, key in enumerate(self.keys):
+            score = close[:, key].max(axis=1).mean()
+            if score >= SONG_SCORE:
+                ranked.append((score, fuzz.ratio(wanted, self.titles[i]), i < len(self.songs), -i))
+        ranked.sort(reverse=True)
+        return [("song", self.songs[-i]) if -i < len(self.songs) else ("album", self.albums[-i - len(self.songs)]) for *_, i in ranked[:SHOWN]]
+
+    def artist(self, text):
+        from rapidfuzz import fuzz, process, utils
+        wanted = utils.default_process(text)
+        close = process.extract(wanted, self.artists, scorer=fuzz.WRatio, processor=utils.default_process, score_cutoff=ARTIST_SCORE, limit=5)
+        close = [c for c in close if fuzz.token_set_ratio(wanted, utils.default_process(c[0])) >= ARTIST_SCORE]
+        if not close:
+            return None, []
+        best = max(close, key=lambda c: (round(c[1]), fuzz.ratio(wanted, utils.default_process(c[0])), self.counts[c[0]]))[0]
+        return best, [s for s in self.songs if s["artist"] == best]
 
 
 def clock(seconds):
@@ -187,6 +249,8 @@ class Music(App):
         self.lists, self.scrolls, self.notes = {}, {}, {}
         self.playlist, self.scrub, self.came_from, self.playing = None, None, "menu", False
         self.target, self.songs_from = None, "playlists"
+        self.catalogue = Catalogue(json.loads(CATALOGUE.read_text())) if CATALOGUE.exists() else None
+        background(lambda: fetch_catalogue(self.server), self.got_catalogue)
         toggle = Gio.SimpleAction(name="play-pause")
         toggle.connect("activate", lambda *_: self.toggle())
         self.add_action(toggle)
@@ -347,8 +411,21 @@ class Music(App):
         if not text:
             self.fill("search", [])
             return False
+        if self.catalogue:
+            items = self.catalogue.search(text)
+            self.note("search", "" if items else f"Nothing for “{text}”")
+            self.fill("search", items)
+            return False
         background(lambda: self.server.sub("search3", query=text, artistCount=0, albumCount=10, songCount=50), lambda r: self.found(r, text))
         return False
+
+    def got_catalogue(self, songs):
+        if isinstance(songs, Exception) or not songs:
+            return
+        CATALOGUE.parent.mkdir(parents=True, exist_ok=True)
+        CATALOGUE.write_text(json.dumps(songs))
+        self.catalogue = Catalogue(songs)
+        log(f"catalogue {len(songs)} songs")
 
     def found(self, result, text):
         if text != self.query.get_text().strip() or self.trouble(result, "search"):
@@ -710,6 +787,16 @@ class Music(App):
             hit = next((p for p in lists if p["name"].casefold() == wanted), None) or next((p for p in lists if words and all(w in p["name"].casefold() for w in words)), None)
             if hit:
                 return hit["name"], [song_of(e) for e in self.server.sub("getPlaylist", id=hit["id"]).get("playlist", {}).get("entry", [])]
+            if self.catalogue:
+                artist, by_artist = self.catalogue.artist(" ".join(words) or wanted)
+                if by_artist:
+                    random.shuffle(by_artist)
+                    return artist, by_artist
+                found = self.catalogue.search(query)
+                if found and found[0][0] == "album":
+                    album = found[0][1]
+                    return album["name"], [song_of(e) for e in self.server.sub("getAlbum", id=album["id"]).get("album", {}).get("song", [])]
+                return f"“{query}”", [data for kind, data in found if kind == "song"]
             found = [song_of(e) for e in self.server.sub("search3", query=query, artistCount=0, albumCount=0, songCount=100).get("searchResult3", {}).get("song", [])]
             by_artist = [song for song in found if wanted and wanted in song["artist"].casefold()]
             if by_artist:
