@@ -23,6 +23,7 @@ CSS = f"""
 .row {{ background: #1c1c26; border-radius: {16 * U}px; padding: {12 * U}px {16 * U}px; margin: {8 * U}px {24 * U}px 0; border: {U}px solid transparent; }}
 .row.highlight {{ border-color: #3b82f6; background: #22222e; }}
 .name {{ font-size: {20 * U}px; }}
+.band {{ padding-top: {4 * U}px; padding-bottom: {4 * U}px; }}
 .gain {{ color: #9a9aa8; font-size: {14 * U}px; }}
 scale trough {{ min-height: {4 * U}px; background: #2a2a38; }}
 scale highlight {{ background: none; }}
@@ -74,17 +75,16 @@ class Settings(App):
         self.tuning = False
         self.sliders, self.rows, self.values = [], [], []
         for band, title, *_ in sound.BANDS:
-            row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["row"])
-            top = Gtk.Box()
-            top.append(Gtk.Label(label=title, xalign=0, hexpand=True, css_classes=["name"]))
-            value = Gtk.Label(css_classes=["gain"])
-            top.append(value)
+            row = Gtk.Box(css_classes=["row", "band"])
+            row.append(Gtk.Label(label=title, xalign=0, width_chars=8, css_classes=["name"]))
             slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, -sound.LIMIT, sound.LIMIT, 1)
             slider.set_draw_value(False)
+            slider.set_hexpand(True)
             slider.add_mark(0, Gtk.PositionType.BOTTOM, None)
+            value = Gtk.Label(xalign=1, width_chars=6, css_classes=["gain"])
             slider.connect("value-changed", self.slid, band, value)
-            row.append(top)
             row.append(slider)
+            row.append(value)
             box.append(row)
             self.rows.append(row)
             self.sliders.append(slider)
@@ -124,7 +124,7 @@ class Settings(App):
         if self.tuning or self.output != "speaker":
             return
         self.tuning = True
-        self.tuned.set_label("Measuring… you'll hear a hiss for five seconds. Keep the phone still and the room quiet")
+        self.tuned.set_label("Measuring… you'll hear three rising tones. Keep the phone still and the room quiet")
         self.show_output("speaker")
 
         def run():

@@ -16,6 +16,7 @@ OUTPUTS = [("speaker", "Speaker", f'node.name = "{SPEAKER}"'),
 TUNING = {"rumble": 200, "peaks": [[500, 3, 1.0], [6200, -11, 1.4], [9000, -6, 1.2], [1000, 0, 1.0]]}
 LIMIT, RATE, CUT, BOOST, SHARE = 12, 48000, -12, 4, 0.7
 CENTRES = [100 * 2 ** (i / 3) for i in range(23)]
+SWEEP_S, GAP_S, TAIL_S, SWEEPS, LOW, HIGH, DIRECT_S = 2.0, 0.7, 2.0, 3, 50, 20000, 0.01
 
 
 def load():
@@ -94,28 +95,30 @@ def peak_db(np, f, f0, gain, q):
     return 20 * np.log10(np.abs((b[0] + b[1] * z + b[2] * z * z) / (c[0] + c[1] * z + c[2] * z * z)))
 
 
-def bands(np, x):
-    x = x[: len(x) // RATE * RATE]
-    power, f = np.abs(np.fft.rfft(x)) ** 2, np.fft.rfftfreq(len(x), 1 / RATE)
-    return np.array([10 * np.log10(power[(f >= c / 2 ** (1 / 6)) & (f < c * 2 ** (1 / 6))].sum() + 1e-12) for c in CENTRES])
+def sweep(np):
+    t = np.arange(int(SWEEP_S * RATE)) / RATE
+    rate = SWEEP_S / np.log(HIGH / LOW)
+    tone = np.sin(2 * np.pi * LOW * rate * (np.exp(t / rate) - 1))
+    fade = int(0.01 * RATE)
+    tone[:fade] *= np.linspace(0, 1, fade)
+    tone[-fade:] *= np.linspace(1, 0, fade)
+    return tone, tone[::-1] * np.exp(-t / rate)
 
 
 def measure(np):
-    spectrum = np.fft.rfft(np.random.randn(RATE * 5))
-    spectrum[1:] /= np.sqrt(np.fft.rfftfreq(RATE * 5, 1 / RATE)[1:])
-    spectrum[0] = 0
-    noise = np.fft.irfft(spectrum, RATE * 5)
-    noise = noise / np.abs(noise).max() * 0.5
-    with wave.open("/tmp/phoneos-pink.wav", "wb") as w:
+    tone, inverse = sweep(np)
+    gap = np.zeros(int(GAP_S * RATE))
+    signal = np.concatenate([gap] + [np.concatenate([tone, gap]) for _ in range(SWEEPS)] + [np.zeros(int(TAIL_S * RATE))]) * 0.5
+    with wave.open("/tmp/phoneos-sweep.wav", "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(RATE)
-        w.writeframes((noise * 32767).astype("<i2").tobytes())
+        w.writeframes((signal * 32767).astype("<i2").tobytes())
     volume = subprocess.run(["pactl", "get-sink-volume", SPEAKER], capture_output=True, text=True).stdout.split("/")
     subprocess.run(["pactl", "set-sink-volume", SPEAKER, "100%"])
     recorder = subprocess.Popen(["parecord", "-d", MIC, f"--rate={RATE}", "--channels=1", "--format=s16le", "--file-format=wav", "/tmp/phoneos-heard.wav"])
     time.sleep(0.5)
-    subprocess.run(["paplay", "--volume=65536", "-d", SPEAKER, "/tmp/phoneos-pink.wav"])
+    subprocess.run(["paplay", "--volume=65536", "-d", SPEAKER, "/tmp/phoneos-sweep.wav"])
     time.sleep(0.3)
     recorder.terminate()
     recorder.wait()
@@ -125,7 +128,31 @@ def measure(np):
         heard = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float) / 32768
     if np.abs(heard).max() < 0.03:
         raise OSError("the microphone barely heard the speaker")
-    response = bands(np, heard[int(0.6 * RATE): int(5.4 * RATE)]) - bands(np, noise)
+    return analyse(np, heard, tone, inverse, len(gap))
+
+
+def analyse(np, heard, tone, inverse, gap):
+    size = 1 << int(np.ceil(np.log2(len(heard) + len(inverse))))
+    signed = np.fft.irfft(np.fft.rfft(heard, size) * np.fft.rfft(inverse, size), size)
+    period, search = len(tone) + gap, int(0.1 * RATE)
+    impulse = np.abs(signed[: len(heard)])
+    anchor = int(np.argmax(impulse))
+    before, after = int(0.001 * RATE), int(DIRECT_S * RATE)
+    window = np.concatenate([np.hanning(2 * before)[:before], np.ones(after - after // 4), np.hanning(2 * (after // 4))[after // 4:]])
+    power = []
+    for k in range(-SWEEPS, SWEEPS):
+        near = anchor + k * period
+        if near - search - before < 0 or near + search + after > len(heard):
+            continue
+        peak = near - search + int(np.argmax(impulse[near - search: near + search]))
+        if impulse[peak] < impulse[anchor] / 2:
+            continue
+        piece = signed[peak - before: peak - before + len(window)] * window
+        power.append(np.abs(np.fft.rfft(piece, 8192)) ** 2)
+    if len(power) < 2:
+        raise OSError("the sweeps didn't come through cleanly")
+    power, f = np.mean(power, axis=0), np.fft.rfftfreq(8192, 1 / RATE)
+    response = np.array([10 * np.log10(power[(f >= c / 2 ** (1 / 6)) & (f < c * 2 ** (1 / 6))].mean() + 1e-20) for c in CENTRES])
     centres = np.array(CENTRES)
     return response - np.median(response[(centres > 800) & (centres < 4000)])
 
