@@ -22,6 +22,7 @@ DATA = Path.home() / ".local/share/alfred"
 MODEL = DATA / "models/Qwen3-1.7B-Q4_K_M.gguf"
 CHATS = DATA / "v2"
 SERVER = "http://127.0.0.1:8081"
+HOME_BRAIN, HOME_NAME = "http://192.168.1.158:8092", "Qwen 3 4B · home"
 EARS, LIVE_EARS, SHORT_EARS = "http://127.0.0.1:8082", "http://127.0.0.1:8083", "http://127.0.0.1:8084"
 WHISPER, QUICK_WHISPER = DATA / "models/ggml-base.en.bin", DATA / "models/ggml-tiny.en.bin"
 RECORD = "pulsesrc ! audioconvert ! audioresample ! audio/x-raw,rate=16000,channels=1,format=S16LE ! appsink name=sink emit-signals=true sync=false"
@@ -79,6 +80,19 @@ def start(base, path, command):
             log(f"{command[0]} ready")
             return True
     return False
+
+
+def home_up():
+    try:
+        return urllib.request.urlopen(HOME_BRAIN + "/health", timeout=0.5).status == 200
+    except OSError:
+        return False
+
+
+def brain():
+    if home_up():
+        return HOME_BRAIN, HOME_NAME
+    return (SERVER, MODEL_NAME) if start_server() else (None, "")
 
 
 def start_server():
@@ -408,15 +422,17 @@ class Alfred(App):
         if asking == self.asking:
             GLib.idle_add(self.replied, text, reply)
 
-    def act(self, text, asking=None):
-        if not start_server():
+    def act(self, text, asking=None, base=None):
+        base, name = (base, "") if base else brain()
+        if not base:
             return "My model isn't running"
         tools, owners = catalogue()
         facts = "".join(f"\n{p.read_text().strip()}" for p in sorted(Path(CONTEXT).glob("*.txt"))) if Path(CONTEXT).is_dir() else ""
         body = {"messages": [{"role": "system", "content": SUMMON + facts}, {"role": "user", "content": text or "Hello"}], "tools": tools,
                 "chat_template_kwargs": {"enable_thinking": False}, "id_slot": 1, "cache_prompt": True, "max_tokens": 1 if text is None else 200}
-        request = urllib.request.Request(SERVER + "/v1/chat/completions", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        request = urllib.request.Request(base + "/v1/chat/completions", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
         message = json.loads(urllib.request.urlopen(request, timeout=300).read())["choices"][0]["message"]
+        log(f"answered by {base}")
         for call in message.get("tool_calls") or []:
             name = call["function"]["name"]
             if name in owners and asking == self.asking:
@@ -425,10 +441,11 @@ class Alfred(App):
 
     def warm(self):
         started = time.monotonic()
-        try:
-            self.act(None)
-        except (OSError, ValueError, KeyError) as e:
-            log(f"warm failed: {e}")
+        for base in [SERVER] + [HOME_BRAIN] * home_up():
+            try:
+                self.act(None, base=base)
+            except (OSError, ValueError, KeyError) as e:
+                log(f"warm failed on {base}: {e}")
         log(f"summon prompt cached in {time.monotonic() - started:.1f}s")
         return True
 
@@ -496,9 +513,11 @@ class Alfred(App):
     def generate(self, messages):
         body = json.dumps({"messages": messages, "stream": True, "chat_template_kwargs": {"enable_thinking": False}, "id_slot": 0, "cache_prompt": True}).encode()
         try:
-            if not start_server():
+            base, name = brain()
+            if not base:
                 raise OSError("the model is not running")
-            request = urllib.request.Request(SERVER + "/v1/chat/completions", data=body, headers={"Content-Type": "application/json"})
+            GLib.idle_add(self.thread_status.set_label, name)
+            request = urllib.request.Request(base + "/v1/chat/completions", data=body, headers={"Content-Type": "application/json"})
             with urllib.request.urlopen(request, timeout=300) as response:
                 for raw in response:
                     if self.stop:
