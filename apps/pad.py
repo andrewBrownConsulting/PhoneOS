@@ -6,7 +6,7 @@ import time
 
 from phoneos import SCREEN, U, band, log, open_app, style
 
-from gi.repository import Gio, GLib, Gtk
+from gi.repository import Gio, GLib, Gtk, Pango
 
 STILL, MOVE, EDGE, NOTCH = 3 * U, 12 * U, 52 * U, 26 * U
 TUNING = Path.home() / ".config/phoneos/gestures.json"
@@ -58,17 +58,18 @@ class Pad:
         self.summon, self.app_state = {}, {}
         self.hints = {key: Gtk.Image(css_classes=["hint"]) for key in HINTS}
         self.label = Gtk.Label(css_classes=["label"])
-        self.text = Gtk.Label(css_classes=["text"], wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=30)
-        ring = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["ring"])
+        self.text = Gtk.Label(css_classes=["text"], wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=30, lines=4, ellipsize=Pango.EllipsizeMode.END)
+        ring = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["ring"])
+        self.centre = ring
         self.dot = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["dot"])
         ring.append(self.dot)
         ring.append(self.hints["tap"])
         self.holdring = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["held"])
         self.holdring.append(self.hints["hold"])
-        middle = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        for widget in (ring, self.label, self.text, self.holdring):
-            middle.append(widget)
-        row = Gtk.CenterBox(start_widget=self.hints["left"], center_widget=middle, end_widget=self.hints["right"])
+        self.below = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, can_target=False)
+        for widget in (self.label, self.text, self.holdring):
+            self.below.append(widget)
+        row = Gtk.CenterBox(start_widget=self.hints["left"], center_widget=ring, end_widget=self.hints["right"])
         self.pad = Gtk.CenterBox(orientation=Gtk.Orientation.VERTICAL, css_classes=["pad"])
         self.pad.set_start_widget(self.hints["up"])
         self.pad.set_center_widget(row)
@@ -77,7 +78,9 @@ class Pad:
         self.ring.set_draw_func(self.draw)
         self.progress = 0
         overlay = Gtk.Overlay(child=self.pad, hexpand=True)
+        overlay.add_overlay(self.below)
         overlay.add_overlay(self.ring)
+        overlay.connect("get-child-position", self.place)
         self.area = overlay
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=int(8 * U), css_classes=["side"])
         for icon, gesture in (("go-home-symbolic", "home"), ("go-previous-symbolic", "back")):
@@ -122,6 +125,15 @@ class Pad:
             log(f"keyboard {shown}")
             self.win.set_visible(not shown)
             self.keybar.set_visible(shown)
+
+    def place(self, overlay, widget, box):
+        if widget is not self.below:
+            return False
+        width = overlay.get_width() - int(32 * U)
+        height = widget.measure(Gtk.Orientation.VERTICAL, width)[1]
+        top = (overlay.get_height() + self.centre.measure(Gtk.Orientation.VERTICAL, -1)[1]) // 2
+        box.x, box.y, box.width, box.height = int(16 * U), top, width, max(min(height, overlay.get_height() - top), 0)
+        return True
 
     def grabbed(self, *_):
         self.pull_at, self.caret_x = time.monotonic(), None
@@ -192,6 +204,7 @@ class Pad:
         self.label.set_visible(bool(self.label.get_label()))
         self.text.set_label(self.state.get("text", ""))
         self.text.set_visible(bool(self.text.get_label()))
+        self.text.set_lines(3 if self.label.get_visible() else 4)
         self.pad.set_css_classes(["pad", *self.state.get("class", "").split(), *["glide"] * bool(self.glider)])
         loading = "loading" in self.state.get("class", "").split()
         if loading and not self.spinner:
