@@ -30,8 +30,9 @@ the least code possible. No code comments.
   sends drag-down, anticlockwise drag-up (a few per notch at most), or wheel-next:<count> / wheel-prev:<count> if
   the app sets wheel; the count grows with spin speed squared and doubles each second of spinning one way (up to
   250 a notch; a pause or reversal resets it); lifting sends drag-end.
-  zoom: a centre tap waits 250 ms; a second touch that slides streams zoom:<up fraction> and zoom-end. pan: slow
-  drags stream pan:<dx px>:<dy px> (moved since the touch began, 1:1) and pan-end (quick swipes stay swipes). With confirm set, a hold must
+  zoom: a centre tap waits 250 ms; a second touch that slides streams zoom:<up fraction> and zoom-end. pan (pan mode,
+  e.g. a zoomed photo): every drag, slow or quick, streams pan:<dx px>:<dy px> (moved since the touch began, 1:1) and
+  pan-end; only the home pull from the bottom edge and taps stay gestures. With confirm set, a hold must
   be kept until the Pad's border fills (1 s after the hold starts) before the app gets hold; lifting or sliding
   off cancels. Hints are symbolic icon names
   (Adwaita, or apps/icons), never words; label is status text. Apps release hardware

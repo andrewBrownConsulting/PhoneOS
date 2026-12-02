@@ -324,7 +324,7 @@ class Pad:
                 self.mode = "home"
                 return
             fast = not self.rest or moved - self.rest[1] > FAST * (time.monotonic() - self.rest[0]) * 1000
-            if self.state.get("pan") and not fast:
+            if self.state.get("pan"):
                 self.mode = "pan"
                 return
             slide = self.state.get("slide")

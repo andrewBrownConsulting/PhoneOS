@@ -885,7 +885,7 @@ class Gallery(App):
         page, name = self.pages.get_visible_child_name(), self.current()
         if page == "photo":
             if self.pager.zoom > 1.01:
-                return self.hint(tap="zoom-out-symbolic", pan="1", zoom="1", wheel="1")
+                return self.hint(tap="zoom-out-symbolic", pan="1", zoom="1", edges="0")
             return self.hint(left="go-previous-symbolic", right="go-next-symbolic", tap="zoom-in-symbolic", slide="1", zoom="1", wheel="1", edgetaps="1")
         chosen = self.grids[name].get_model().get_selected() != NONE
         hints = {"tap": "go-next-symbolic" if chosen else "", "navigate": "1", "wheel": "1"}
