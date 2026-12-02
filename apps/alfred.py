@@ -140,6 +140,7 @@ def sync_voice():
             sent[name] = stamp
     sent_path.write_text(json.dumps(sent))
     learned = json.loads(voice("outbox/learned.json"))
+    pending = forget.read_text() if forget.exists() else None
     if pending and learned.get("forgot") != pending:
         return
     forget.unlink(missing_ok=True)
@@ -612,7 +613,7 @@ class Alfred(App):
 
     def replied(self, text, reply):
         log(f"summon reply {reply!r}")
-        self.show_summon("", reply, "", READ_S + len(reply) // 20)
+        self.show_summon("", reply, "", 0)
         self.speak(reply)
         chat = json.loads(ASSISTANT.read_text()) if ASSISTANT.exists() else {"title": "Assistant", "messages": []}
         chat["messages"] += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
@@ -658,6 +659,12 @@ class Alfred(App):
             finally:
                 if player:
                     player.wait()
+                GLib.idle_add(self.spoken, text, speech)
+
+    def spoken(self, text, speech):
+        if speech == self.speech and self.summoned:
+            self.show_summon("", text, "", READ_S)
+        return False
 
     def type(self):
         self.entry.grab_focus()

@@ -7,15 +7,14 @@ Things we want but have not built, newest first. Each says why it waits.
   prepare ("Buffer already allocated", DSP error 9), leaving the DSP stream stuck until a reboot. Routing the
   speaker's MultiMedia3 to SLIMBUS_0_RX as well silenced the speaker. Needs a q6asm-dai fix (close before a second
   prepare) or a kernel with it.
-- **Voice self-training:** a "forget my recordings" option (the clips live on the home server), and a GPU there
-  to make the nightly training and the 4B model fast.
+- **Voice self-training:** a GPU on the home server to make the nightly training and the 4B model fast.
 - **Alfred:** duck the music while Alfred speaks; deleting a photo from Gallery (it has no delete-with-undo yet).
+- **Keyboard** (suggestion bar, enlarged key above the thumb, hold space to move the cursor): squeekboard 1.43.1
+  can't do any of them by configuration; the route is replacing it with stevia (with hunspell or presage).
 - **Microphone after a bad boot:** on boots where SLIMbus logs "QMI wait timeout" every microphone records
   silence until a reboot (not every time: the 2 Dec 02:37 boot logged it and the mics worked). Alfred and Train my voice
   now notice all-zero recordings and say a restart fixes it; recovering without a reboot needs the kernel fix.
 - **Rear camera** (disabled, REAR = False in camera.py): the imx519 sometimes times out on its I2C bus when it
   starts streaming and stays broken until a reboot. Needs a kernel or driver fix.
-- **Camera on sleep:** release the camera when the screen sleeps with Camera in front.
-- **Keyboard:** the suggestion bar, the enlarged key above the thumb, hold space to move the cursor.
 - **Notes:** making, renaming and moving folders on the phone (today they come from Alfred or the file system).
-- **Music:** remember the queue across restarts.
+- **Notes:** creating, renaming and moving folders on the phone (today they come from Alfred or ~/Notes).

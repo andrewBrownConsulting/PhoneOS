@@ -533,13 +533,14 @@ class Music(App):
         log(f"play {song['title']} at {int(at)}")
         self.player.set_state(Gst.State.NULL)
         self.player.set_property("uri", self.server.stream(song))
-        self.player.set_state(Gst.State.PLAYING)
+        self.player.set_state(Gst.State.PAUSED if at else Gst.State.PLAYING)
         self.playing, self.resume = True, at or None
 
     def resumed(self):
         at, self.resume = self.resume, None
         if at:
             self.seek(at)
+            self.player.set_state(Gst.State.PLAYING if self.playing else Gst.State.PAUSED)
 
     def restore(self):
         try:
@@ -702,7 +703,7 @@ class Music(App):
             return now
         seconds, since = self.target
         if abs(now - seconds) < 1 or GLib.get_monotonic_time() - since > 5_000_000:
-            self.target, self.songs_from = None, "playlists"
+            self.target = None
             return now
         return seconds
 

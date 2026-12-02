@@ -92,7 +92,7 @@ class Notes(App):
         self.buffer.connect("notify::cursor-position", lambda *_: self.hints())
         self.text = Gtk.TextView(buffer=self.buffer, wrap_mode=Gtk.WrapMode.WORD_CHAR, vexpand=True, pixels_inside_wrap=int(4 * U), pixels_below_lines=int(6 * U))
         click = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
-        click.connect("pressed", self.clicked)
+        click.connect("released", self.clicked)
         self.text.add_controller(click)
         back = Gtk.Button(label="‹ Notes", css_classes=["nav"])
         back.connect("clicked", lambda _: self.close())
@@ -335,7 +335,9 @@ class Notes(App):
         return False
 
     def tool_new_note(self, call_id, text, folder=""):
-        self.dir = NOTES / folder.strip("/. ") if folder.strip("/. ") else NOTES
+        target = (NOTES / folder.strip("/. ")).resolve()
+        inside = target == NOTES.resolve() or NOTES.resolve() in target.parents
+        self.dir = target if inside and not any(part.startswith(".") for part in target.relative_to(NOTES.resolve()).parts) else NOTES
         self.dir.mkdir(parents=True, exist_ok=True)
         lines = text.strip().split("\n", 1)
         path = self.dir / f"{datetime.now():%Y%m%d-%H%M%S}.md"

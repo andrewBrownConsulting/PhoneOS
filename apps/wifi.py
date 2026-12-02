@@ -13,7 +13,7 @@ from gi.repository import GLib, Gtk, NM, Pango
 UNDO_S = 6
 SPEED_HOST = "speed.cloudflare.com"
 AGENT = {"User-Agent": "PhoneOS"}
-TEST_S = 6
+TEST_S = 4
 MOST = 25_000_000
 CHUNK = bytes(65536)
 SAE = 0x400

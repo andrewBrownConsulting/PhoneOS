@@ -80,13 +80,25 @@ def clock(seconds):
     return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
+NUMBERS = {w: i + 1 for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split())}
+
+
 def day_of(text):
-    t = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", re.sub(r"^(on|last|this|the)\s+|,", "", text.strip().casefold())).strip()
+    t = re.sub(r"^((on|last|this|the)\s+)+|,|\bof\b", " ", text.strip().casefold())
+    t = " ".join(str(NUMBERS[w]) if w in NUMBERS else w for w in re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", t).split())
     today = date.today()
     if t in ("", "today", "now"):
         return today
     if t == "yesterday":
         return today - timedelta(days=1)
+    if t == "day before yesterday":
+        return today - timedelta(days=2)
+    if t.isdigit() and 1 <= int(t) <= 31:
+        month = today.replace(day=1) if int(t) <= today.day else (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+        try:
+            return month.replace(day=int(t))
+        except ValueError:
+            return None
     if t in WEEKDAYS:
         return today - timedelta(days=(today.weekday() - WEEKDAYS.index(t) - 1) % 7 + 1)
     if m := re.fullmatch(r"(\d+|an?) (day|week|month|year)s? ago", t):
@@ -837,7 +849,8 @@ class Gallery(App):
         return f"Your latest {'video' if self.items[-1].video else 'photo'}, from {datetime.fromisoformat(self.items[-1].when):%-d %B %Y at %H:%M}"
 
     def tool_count_photos(self, call_id):
-        self.rebuild()
+        if self.pages.get_visible_child_name() != "photo":
+            self.rebuild()
         videos = sum(i.video for i in self.items)
         mine = sum(bool(i.path) for i in self.items)
         return f"{len(self.items) - videos:,} photos and {videos:,} videos, {mine:,} of them on this phone"
