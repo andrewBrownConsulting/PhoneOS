@@ -20,4 +20,7 @@ Things we want but have not built, newest first. Each says why it waits.
   now notice all-zero recordings and say a restart fixes it; recovering without a reboot needs the kernel fix.
 - **Rear camera** (disabled, REAR = False in camera.py): the imx519 sometimes times out on its I2C bus when it
   starts streaming and stays broken until a reboot. Needs a kernel or driver fix.
+- **Podcasts:** removing ads and sponsor reads that are spliced into the audio: MinusPod or Podly on the home
+  server (Whisper transcript + the home llama-server marks the ads), the phone subscribes to its cleaned feed URL;
+  downloading episodes for offline listening; a grid of show artwork as in the mockup.
 - **Notes:** making, renaming and moving folders on the phone (today they come from Alfred or the file system).

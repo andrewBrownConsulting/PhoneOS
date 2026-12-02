@@ -9,7 +9,7 @@
     "properties": {
      "name": {
       "type": "string",
-      "description": "Camera, Gallery, Notes, Wifi, Headphones, Music, Alfred or Settings"
+      "description": "Camera, Gallery, Notes, Wifi, Headphones, Music, Podcasts, Alfred or Settings"
      }
     },
     "required": [

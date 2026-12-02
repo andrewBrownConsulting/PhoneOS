@@ -10,8 +10,8 @@ the least code possible. No code comments.
   GStreamer `libcamerasrc`. Apps: Python + GTK4 (PyGObject).
 - Programs (apps/): statusbar.py and pad.py (layer-shell bands), buttons.py (power and volume keys from Sway
   nop bindings, the volume bar, volume up + power within 0.6 s = screenshot to ~/Pictures; Sway drops one release
-  in a key combo, so combos go by press times), home.py, camera.py, gallery.py and notes.py
-  (apps), settings.py (Train my voice; Sound: a 5-band EQ per output), sound.py (the EQ: PipeWire filter-chain
+  in a key combo, so combos go by press times), home.py, camera.py, gallery.py, notes.py and podcasts.py
+  (apps; podcasts fetches RSS feeds directly, finds shows through the iTunes search API, streams with playbin + scaletempo, skips chapters titled as ads), settings.py (Train my voice; Sound: a 5-band EQ per output), sound.py (the EQ: PipeWire filter-chain
   smart filters in front of the speaker, wired and Bluetooth sinks, written to ~/.config/pipewire from
   ~/.config/phoneos/eq.json, changed live with pw-cli; the speaker also has a fixed measured correction),
   phoneos.py (shared: units, style, Sway helpers, the App base). Keyboard: squeekboard (off the shelf,
@@ -41,6 +41,8 @@ the least code possible. No code comments.
   off cancels. Hints are symbolic icon names
   (Adwaita, or apps/icons), never words; label is status text. Apps release hardware
   when their window loses focus. Switching is a Sway focus change; each app opens on its own workspace.
+- Every app must be entirely usable from Pad gestures and entirely usable through Alfred (Andy, 2 Dec 2026): each feature
+  has a gesture path (touch is only a shortcut) and a tool in apps/<app>.tools.json.
 - Universal Alfred: an app declares tools in apps/<app>.tools.json (name, description, JSON-schema parameters,
   "open" to bring the app forward) and implements tool_<name>(call_id, **args) returning the reply text (or calling
   self.answer(call_id, text) later). Alfred reads every *.tools.json, lets the model pick one, makes sure the app is
