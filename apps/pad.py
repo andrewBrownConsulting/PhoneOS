@@ -14,16 +14,18 @@ REPORT = Path.home() / ".cache/phoneos/last-gesture"
 TUNE = {"swipe_speed": 0.35, "decide": 30, "wheel_arm_ms": 250, "hold_ms": 400, "wheel_step": 30, "deadzone": 20}
 DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
 BAR = int(36 * U)
-BASE, HANDLE = 20 * U, (72 * U, 4 * U)
 CONFIRM_S = 1.0
 SPIN_S, TAIL, SEGMENTS = 1.2, 0.35, 24
 TAP_WAIT_MS = 250
 WHEEL_FAST, SEGMENT = math.radians(360), 6 * U
 WHEEL_PAUSE, WHEEL_RAMP_S, WHEEL_MOST, WHEEL_DRAGS, SHARP, SMOOTH = 0.35, 5, 250, 6, math.radians(90), 0.35
-DEFAULT = {"up": "go-previous-symbolic"}
+DEFAULT = {}
 HINTS = ("up", "down", "left", "right", "tap", "hold")
 CSS = f"""
-.pad {{ background: #16161e; border: 1px solid #23232e; border-radius: {32 * U}px; margin: {8 * U}px {8 * U}px {BASE}px; }}
+.pad {{ background: #16161e; border: 1px solid #23232e; border-radius: {32 * U}px; margin: {8 * U}px; }}
+.side {{ margin: {8 * U}px 0 {8 * U}px {8 * U}px; }}
+.key {{ background: #16161e; border: 1px solid #23232e; border-radius: {24 * U}px; min-width: {64 * U}px; -gtk-icon-size: {24 * U}px; color: #8a8aa0; box-shadow: none; }}
+.key:active {{ background: #22222e; }}
 .pad.glide {{ border-color: #34344a; }}
 .pad.rec {{ background: #2a1216; border-color: #ef4444; }}
 .pad.listen {{ background: #2a2010; border-color: #f59e0b; }}
@@ -73,9 +75,18 @@ class Pad:
         self.ring = Gtk.DrawingArea(can_target=False, hexpand=True, vexpand=True)
         self.ring.set_draw_func(self.draw)
         self.progress = 0
-        overlay = Gtk.Overlay(child=self.pad)
+        overlay = Gtk.Overlay(child=self.pad, hexpand=True)
         overlay.add_overlay(self.ring)
-        self.win = band(overlay, "bottom", SCREEN.height // 3)
+        self.area = overlay
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=int(8 * U), css_classes=["side"])
+        for icon, gesture in (("go-home-symbolic", "home"), ("go-previous-symbolic", "back")):
+            key = Gtk.Button(icon_name=icon, vexpand=True, css_classes=["key"])
+            key.connect("clicked", lambda _, g=gesture: self.send(g))
+            side.append(key)
+        bar = Gtk.Box()
+        bar.append(side)
+        bar.append(overlay)
+        self.win = band(bar, "bottom", SCREEN.height // 3)
         handle = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["handle"])
         self.keybar = band(Gtk.Box(css_classes=["keybar"], hexpand=True, vexpand=True), "bottom", BAR, "BOTTOM", False)
         self.keybar.get_child().append(Gtk.Box(hexpand=True))
@@ -90,7 +101,7 @@ class Pad:
         drag.connect("drag-begin", self.begin)
         drag.connect("drag-update", self.update)
         drag.connect("drag-end", self.end)
-        self.win.add_controller(drag)
+        overlay.add_controller(drag)
         self.group, self.timer, self.glider, self.filler, self.spinner, self.tapper = None, 0, 0, 0, 0, 0
         self.mode, self.turn, self.dial_turn, self.speed = None, 0.0, 0.0, 0.0
         self.tune()
@@ -198,7 +209,6 @@ class Pad:
         if self.tapper:
             GLib.source_remove(self.tapper)
             self.tapper = 0
-        self.bottom = y > self.win.get_height() - EDGE
         wheel = self.state.get("navigate") or self.state.get("wheel")
         self.timer = GLib.timeout_add(TUNE["wheel_arm_ms"], self.start_wheel) if wheel else GLib.timeout_add(TUNE["hold_ms"], self.held)
 
@@ -231,12 +241,6 @@ class Pad:
         return False
 
     def draw(self, area, cr, w, h):
-        cr.set_source_rgb(0.29, 0.29, 0.36)
-        hw, hh = HANDLE
-        cr.arc(w / 2 - hw / 2 + hh / 2, h - BASE / 2, hh / 2, math.pi / 2, 3 * math.pi / 2)
-        cr.arc(w / 2 + hw / 2 - hh / 2, h - BASE / 2, hh / 2, -math.pi / 2, math.pi / 2)
-        cr.close_path()
-        cr.fill()
         if self.mode == "wheel":
             cx, cy, radius = w / 2, h / 2, min(w, h) * 0.36
             spin = self.turn - self.dial_turn
@@ -272,7 +276,7 @@ class Pad:
         if not self.progress and not self.spinner:
             return
         m, r = 8 * U + 1, 32 * U - 1
-        l, t, rt, b = m, m, w - m, h - BASE - 1
+        l, t, rt, b = m, m, w - m, h - m
         cr.move_to(w / 2, t)
         cr.arc(rt - r, t + r, r, -math.pi / 2, 0)
         cr.arc(rt - r, b - r, r, 0, math.pi / 2)
@@ -308,20 +312,20 @@ class Pad:
         if self.mode == "wheel":
             return self.wheel(dx, dy)
         if self.mode in ("zoom", "pan"):
-            w, h = self.win.get_width(), self.win.get_height()
+            w, h = self.area.get_width(), self.area.get_height()
             return self.send(f"zoom:{-dy / h:.4f}" if self.mode == "zoom" else f"pan:{dx:.1f}:{dy:.1f}")
         if self.mode == "confirm":
             x, y = self.x + dx, self.y + dy
-            if not (0 <= x < self.win.get_width() and 0 <= y < self.win.get_height()):
+            if not (0 <= x < self.area.get_width() and 0 <= y < self.area.get_height()):
                 self.mode = "cancelled"
                 self.unfill()
         elif self.mode == "slide":
             now = time.monotonic()
             self.trail = [s for s in self.trail if now - s[0] < TRAIL] + [(now, dx, dy)]
-            self.send(f"slide:{dx / self.win.get_width():.4f}")
+            self.send(f"slide:{dx / self.area.get_width():.4f}")
         elif self.mode == "hold":
             x, y = self.x + dx, self.y + dy
-            inside = 0 <= x < self.win.get_width() and 0 <= y < self.win.get_height()
+            inside = 0 <= x < self.area.get_width() and 0 <= y < self.area.get_height()
             if inside != self.inside:
                 self.inside = inside
                 self.send("hold-in" if inside else "hold-out")
@@ -342,9 +346,6 @@ class Pad:
             self.stop_timer()
             if self.second:
                 self.mode = "zoom"
-                return
-            if self.bottom and -dy > abs(dx):
-                self.mode = "home"
                 return
             if self.state.get("pan"):
                 self.mode = "pan"
@@ -368,8 +369,6 @@ class Pad:
 
     def end(self, gesture, dx, dy):
         self.stop_timer()
-        if self.mode is None and math.hypot(dx, dy) < MOVE and self.y > self.win.get_height() - 1.3 * BASE and abs(self.x - self.win.get_width() / 2) < HANDLE[0]:
-            return self.send("home")
         if self.mode == "wheel":
             self.mode = None
             self.pad.remove_css_class("glide")
@@ -377,13 +376,10 @@ class Pad:
             self.send("drag-end" if self.wheeled or math.hypot(dx, dy) > MOVE else "tap")
         elif self.mode in ("confirm", "cancelled"):
             self.unfill()
-        elif self.mode == "home":
-            if dy < -MOVE:
-                self.send("home")
         elif self.mode == "hold":
             self.send("hold-end" if self.inside else "hold-cancel")
         elif self.mode == "slide":
-            now, w = time.monotonic(), self.win.get_width()
+            now, w = time.monotonic(), self.area.get_width()
             recent = [s for s in self.trail if now - s[0] < TRAIL]
             speed = (dx - recent[0][1]) / w / (now - recent[0][0]) if recent and now - recent[0][0] > 0.01 else 0
             flick = abs(speed) * w / 1000 / U > TUNE["swipe_speed"]
@@ -395,10 +391,10 @@ class Pad:
         elif self.mode in ("zoom", "pan"):
             self.send(f"{self.mode}-end")
         elif self.mode is None and math.hypot(dx, dy) > MOVE and self.fast(math.hypot(dx, dy)):
-            self.send(direction(dx, dy))
+            self.swipe(dx, dy)
             self.report(f"short swipe {direction(dx, dy)} · {self.speed:.2f} units/ms")
         elif self.mode == "swipe":
-            self.send(direction(dx, dy))
+            self.swipe(dx, dy)
         elif self.mode is None and math.hypot(dx, dy) > MOVE:
             self.report(f"short scroll · {self.speed:.2f} units/ms")
             self.send("drag-end")
@@ -421,6 +417,13 @@ class Pad:
             TUNE.update(json.loads(TUNING.read_text()))
         except (OSError, ValueError):
             pass
+
+    def swipe(self, dx, dy):
+        way = direction(dx, dy)
+        if self.state.get("navigate"):
+            self.send(f"drag-{way}")
+            return self.send("drag-end")
+        self.send(way)
 
     def tapped(self):
         self.tapper = 0
@@ -519,8 +522,8 @@ class Pad:
             self.send("drag-end")
 
     def edge(self):
-        w, h = self.win.get_width(), self.win.get_height()
-        near = min((self.x, "left"), (w - self.x, "right"), (self.y, "back"), (h - self.y, "down"))
+        w, h = self.area.get_width(), self.area.get_height()
+        near = min((self.x, "left"), (w - self.x, "right"), (self.y, "up"), (h - self.y, "down"))
         if self.state.get("edges") == "0" or self.state.get("navigate") or near[0] >= EDGE:
             return "tap"
         return f"tap-{near[1]}" if self.state.get("edgetaps") and near[1] in ("left", "right") else near[1]
@@ -536,7 +539,7 @@ def focused(node=None):
 def direction(dx, dy):
     if abs(dx) > abs(dy):
         return "left" if dx < 0 else "right"
-    return "back" if dy < 0 else "down"
+    return "up" if dy < 0 else "down"
 
 
 Pad()
