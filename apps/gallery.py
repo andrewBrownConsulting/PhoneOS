@@ -437,7 +437,7 @@ class Pager(Gtk.Widget):
             self.settle()
             self.pad_from = (self.zoom, self.px, self.py)
         _, px0, py0 = self.pad_from
-        self.px, self.py = self.clamp(self.zoom, px0 - fx * self.get_width() * PAD_PAN, py0 - fy * self.get_height() * PAD_PAN)
+        self.px, self.py = self.clamp(self.zoom, px0 + fx * self.get_width() * PAD_PAN, py0 + fy * self.get_height() * PAD_PAN)
         self.queue_draw()
 
     def pad_end(self):
