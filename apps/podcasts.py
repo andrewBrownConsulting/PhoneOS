@@ -25,7 +25,7 @@ AGENT = {"User-Agent": "PhoneOS-Podcasts/1.0"}
 SPEEDS = (1.0, 1.2, 1.5, 1.8, 2.0)
 SLEEPS = (None, 15, 30, 60, "end")
 BACK_S, FORWARD_S, SAVE_S, FRESH_S, UNDO_S, DONE_S, LAND_S = 15, 30, 5, 1800, 6, 30, 5
-LONG, SHORT = re.compile(r"(\d{2}):(\d{2}):(\d{2})"), re.compile(r"(?<![\d:])()(\d{1,2}):(\d{2})(?![\d:])")
+LONG, SHORT = re.compile(r"(\d{2}):(\d{2}):(\d{2})"), re.compile(r"(?<![\d:])(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?![\d:])")
 SPONSOR = re.compile(r"\b(ads?|advert\w*|sponsor\w*|promo\w*|ad break)\b", re.I)
 CSS = f"""
 .crumb {{ color: #66667a; font-size: {12 * U}px; margin: {16 * U}px {24 * U}px 0; }}
@@ -81,7 +81,7 @@ def stamp(text):
 def sections(notes):
     text = html.unescape(re.sub(r"<(br|/p|p|li|/li)[^>]*>", "\n", notes or "", flags=re.I))
     text, found = re.sub(r"<[^>]+>", "", text), []
-    stamp = LONG if len(LONG.findall(text)) >= 3 else SHORT
+    stamp = LONG if len(LONG.findall(text)) >= 3 and not SHORT.search(LONG.sub("", text)) else SHORT
     for line in text.splitlines():
         marks = list(stamp.finditer(line))
         for i, mark in enumerate(marks):
