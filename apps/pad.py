@@ -267,7 +267,7 @@ class Pad:
             return self.wheel(dx, dy)
         if self.mode in ("zoom", "pan"):
             w, h = self.win.get_width(), self.win.get_height()
-            return self.send(f"zoom:{-dy / h:.4f}" if self.mode == "zoom" else f"pan:{dx / w:.4f}:{dy / h:.4f}")
+            return self.send(f"zoom:{-dy / h:.4f}" if self.mode == "zoom" else f"pan:{dx:.1f}:{dy:.1f}")
         if self.mode in (None, "swipe", "drag", "navigate") and self.turning(dx, dy) and abs(self.turn) >= WHEEL_START and self.mode:
             return self.start_wheel()
         if self.mode == "navigate":

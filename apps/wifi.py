@@ -11,6 +11,7 @@ from phoneos import U, App, log, open_app
 from gi.repository import GLib, Gtk, NM, Pango
 
 UNDO_S = 6
+ARM_S = 4
 SPEED_HOST = "speed.cloudflare.com"
 AGENT = {"User-Agent": "PhoneOS"}
 TEST_S = 4
@@ -129,7 +130,7 @@ class Wifi(App):
         self.nm = NM.Client.new(None)
         self.dev = next(d for d in self.nm.get_devices() if d.get_device_type() == NM.DeviceType.WIFI)
         self.rows, self.at, self.joining, self.failed, self.forgetting, self.timer, self.pending = [], None, None, set(), None, 0, 0
-        self.speed, self.testing, self.speed_calls = None, False, []
+        self.speed, self.testing, self.speed_calls, self.arming = None, False, [], 0
         self.switch = Gtk.Switch(valign=Gtk.Align.CENTER, active=self.nm.wireless_get_enabled())
         self.switch.connect("state-set", lambda _, on: self.radio(on) or True)
         top = Gtk.Box(css_classes=["top"])
@@ -274,6 +275,8 @@ class Wifi(App):
         if page == "join":
             return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic")
         on = self.nm.wireless_get_enabled()
+        if self.arming:
+            return self.hint(label="Turn Wi-Fi off?", hold="network-wireless-disabled-symbolic", confirm="1")
         row = self.rows[self.at] if self.at is not None else None
         tap = row and ("go-next-symbolic" if row[2] else "network-wireless-symbolic")
         forget = row and row[0] in self.saved() and not row[2]
@@ -285,6 +288,11 @@ class Wifi(App):
             if page == "list":
                 return open_app("org.phoneos.Home")
             return self.leave()
+        if self.arming:
+            self.disarm()
+            if gesture == "hold":
+                self.radio(False)
+            return
         if page == "details":
             if gesture == "hold":
                 self.disconnect()
@@ -299,14 +307,24 @@ class Wifi(App):
             self.highlight(0 if self.at is None else min(max(self.at + step, 0), len(self.rows) - 1))
         elif gesture == "tap" and self.at is not None:
             self.pick(self.at)
+        elif gesture == "down" and self.nm.wireless_get_enabled():
+            self.arming = GLib.timeout_add_seconds(ARM_S, self.disarm)
+            self.hints()
         elif gesture == "down":
-            self.radio(not self.nm.wireless_get_enabled())
+            self.radio(True)
         elif gesture == "navigate" and self.at is None and self.rows:
             self.highlight(0)
         elif gesture == "left" and self.at is not None:
             self.forget(self.rows[self.at][0])
         elif gesture == "right" and self.forgetting:
             self.keep()
+
+    def disarm(self):
+        if self.arming:
+            GLib.source_remove(self.arming)
+        self.arming = 0
+        self.hints()
+        return False
 
     def radio(self, on):
         if on == self.nm.wireless_get_enabled():

@@ -12,6 +12,7 @@ AGENT = """<node><interface name="org.bluez.Agent1"><method name="Release"/>
 <method name="RequestConfirmation"><arg type="o" direction="in"/><arg type="u" direction="in"/></method>
 <method name="Cancel"/></interface></node>"""
 UNDO_S = 6
+ARM_S = 4
 ERRORS = (("timeout", "Not found"), ("host is down", "Not found"), ("not available", "Not found"), ("authentication", "Pairing failed"), ("rejected", "Pairing failed"))
 CSS = f"""
 .heading {{ font-size: {28 * U}px; font-weight: 700; margin: {16 * U}px {24 * U}px {12 * U}px; }}
@@ -68,7 +69,7 @@ class Headphones(App):
             self.om.connect(signal, lambda *_: self.later())
         self.agent()
         self.rows, self.at, self.busy, self.errors, self.pending = [], None, {}, {}, 0
-        self.forgetting, self.reconnect, self.timer = None, None, 0
+        self.forgetting, self.reconnect, self.timer, self.arming = None, None, 0, 0
 
         self.art = Gtk.Image(icon_name="audio-headphones-symbolic", css_classes=["art"])
         self.hero_name = Gtk.Label(css_classes=["name"], ellipsize=Pango.EllipsizeMode.END)
@@ -197,6 +198,8 @@ class Headphones(App):
             self.scroll.get_vadjustment().clamp_page(bounds.get_y(), bounds.get_y() + bounds.get_height())
 
     def hints(self):
+        if self.arming:
+            return self.hint(label="Disconnect?", hold="bluetooth-disabled-symbolic", confirm="1")
         row = self.rows[self.at] if self.at is not None else None
         tap, hold, forget = "", "", False
         if row and row[0] == "add":
@@ -210,6 +213,12 @@ class Headphones(App):
         self.hint(tap=tap, navigate="1", left="user-trash-symbolic" if forget else "", right="edit-undo-symbolic" if undo else "")
 
     def gesture(self, gesture):
+        if self.arming:
+            at = self.armed_at
+            self.disarm()
+            if gesture == "hold" and at is not None and at < len(self.rows) and value(self.rows[at][1], "Connected", False):
+                self.act(at)
+            return
         if gesture == "back":
             if self.search:
                 return self.find(False)
@@ -219,12 +228,23 @@ class Headphones(App):
             self.highlight(0 if self.at is None else min(max(self.at + step, 0), len(self.rows) - 1))
         elif gesture == "navigate" and self.at is None and self.rows:
             self.highlight(0)
+        elif gesture == "tap" and self.at is not None and self.rows[self.at][0] != "add" and value(self.rows[self.at][1], "Connected", False):
+            self.armed_at = self.at
+            self.arming = GLib.timeout_add_seconds(ARM_S, self.disarm)
+            self.hints()
         elif gesture == "tap" and self.at is not None:
             self.act(self.at)
         elif gesture == "left" and self.at is not None and not self.search and self.rows[self.at][0] != "add":
             self.forget(self.rows[self.at][0])
         elif gesture == "right":
             self.revert()
+
+    def disarm(self):
+        if self.arming:
+            GLib.source_remove(self.arming)
+        self.arming = 0
+        self.hints()
+        return False
 
     def act(self, at):
         path, dev, _ = self.rows[at]

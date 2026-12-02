@@ -22,7 +22,7 @@ gi.require_version("GdkPixbuf", "2.0")
 from phoneos import SCREEN, U, App, log, open_app
 from gi.repository import Gdk, GdkPixbuf, GLib, Graphene, Gsk, Gst, Gtk
 
-PAD_ZOOM, PAD_PAN, MAX_ZOOM, SHARPEN = 3.0, 2.0, 1000, 2.0
+PAD_ZOOM, MAX_ZOOM, SHARPEN = 3.0, 1000, 2.0
 SIZES = ("thumbnail", "preview", "fullsize")
 HOME = Path.home()
 CACHE = HOME / ".cache/phoneos/gallery"
@@ -432,12 +432,12 @@ class Pager(Gtk.Widget):
         self.px, self.py = self.clamp(self.zoom, px0 * self.zoom / z0, py0 * self.zoom / z0)
         self.queue_draw()
 
-    def pad_pan(self, fx, fy):
+    def pad_pan(self, dx, dy):
         if self.pad_from is None:
             self.settle()
             self.pad_from = (self.zoom, self.px, self.py)
         _, px0, py0 = self.pad_from
-        self.px, self.py = self.clamp(self.zoom, px0 + fx * self.get_width() * PAD_PAN, py0 + fy * self.get_height() * PAD_PAN)
+        self.px, self.py = self.clamp(self.zoom, px0 + dx, py0 + dy)
         self.queue_draw()
 
     def pad_end(self):
