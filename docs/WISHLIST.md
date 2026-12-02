@@ -18,6 +18,6 @@ Things we want but have not built, newest first. Each says why it waits.
   starts streaming and stays broken until a reboot. Needs a kernel or driver fix.
 - **Camera on sleep:** release the camera when the screen sleeps with Camera in front.
 - **Keyboard:** the suggestion bar, the enlarged key above the thumb, hold space to move the cursor.
-- **Notes:** folders, pinned notes, checklists.
+- **Notes:** making, renaming and moving folders on the phone (today they come from Alfred or the file system).
 - **Music:** remember the queue across restarts.
 - **Wi-Fi:** the speed test from the mockup.
