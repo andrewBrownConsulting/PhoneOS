@@ -9,7 +9,8 @@ the least code possible. No code comments.
   scripts/ssh.sh and scripts/phone-lock.sh). Session: Sway (off-the-shelf wlroots compositor, configured by text, IPC via swaymsg); the status bar and the Pad are their own programs on the layer-shell (gtk4-layer-shell) with exclusive zones, and apps are separate programs shown full size in the middle (Andy, 1 Dec: start as we mean to continue, use a compositor, don't worry about the cost). Camera: libcamera through
   GStreamer `libcamerasrc`. Apps: Python + GTK4 (PyGObject).
 - Programs (apps/): statusbar.py and pad.py (layer-shell bands), buttons.py (power and volume keys from Sway
-  nop bindings, the volume bar), home.py, camera.py, gallery.py and notes.py
+  nop bindings, the volume bar, volume up + power within 0.6 s = screenshot to ~/Pictures; Sway drops one release
+  in a key combo, so combos go by press times), home.py, camera.py, gallery.py and notes.py
   (apps), settings.py (Train my voice; Sound: a 5-band EQ per output), sound.py (the EQ: PipeWire filter-chain
   smart filters in front of the speaker, wired and Bluetooth sinks, written to ~/.config/pipewire from
   ~/.config/phoneos/eq.json, changed live with pw-cli; the speaker also has a fixed measured correction),

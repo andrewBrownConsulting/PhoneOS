@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import time
+from pathlib import Path
 
 import gi
 
@@ -13,10 +14,11 @@ from gi.repository import Gio, GLib, Gtk
 gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Gtk4LayerShell as Layer
 
-STEP, SHOW_S, HOLD_S, DOUBLE_S, SUMMON_S = 0.05, 1.5, 0.25, 0.3, 0.5
+STEP, SHOW_S, HOLD_S, DOUBLE_S, SUMMON_S, COMBO_S = 0.05, 1.5, 0.25, 0.3, 0.5, 0.6
 SLOW, FAST, RAMP_S, TICK_MS = 0.30, 0.75, 1.0, 40
 SINK = "@DEFAULT_AUDIO_SINK@"
-CSS = "window.volume { background: none; }"
+CSS = "window.volume { background: none; } window.flash { background: white; }"
+SHOTS = Path.home() / "Pictures"
 
 
 def wpctl(*args):
@@ -34,6 +36,13 @@ class Buttons:
         os.environ.pop("LD_PRELOAD", None)
         self.level, self.asleep, self.hider, self.ramp, self.held = volume(), False, 0, 0, {}
         self.power_at, self.power_timer, self.presses, self.summon_timer, self.summoning = None, 0, 0, 0, False
+        self.powered, self.shot_at, self.before = False, 0.0, None
+        self.flash = Gtk.Window(css_classes=["flash"])
+        Layer.init_for_window(self.flash)
+        Layer.set_layer(self.flash, Layer.Layer.OVERLAY)
+        for edge in (Layer.Edge.LEFT, Layer.Edge.RIGHT, Layer.Edge.TOP, Layer.Edge.BOTTOM):
+            Layer.set_anchor(self.flash, edge, True)
+        Layer.set_exclusive_zone(self.flash, -1)
         self.bar = Gtk.DrawingArea()
         self.bar.set_draw_func(self.draw)
         self.win = Gtk.Window(child=self.bar, css_classes=["volume"], default_width=int(12 * U), default_height=int(256 * U))
@@ -67,8 +76,12 @@ class Buttons:
                 GLib.source_remove(self.ramp)
                 self.ramp = 0
             return
+        if direction > 0 and self.powered and time.monotonic() - self.power_at < COMBO_S and not self.summoning:
+            self.held[direction] = time.monotonic()
+            return self.screenshot()
         if not self.held and not self.hider:
             self.level = volume()
+        self.before = self.level
         self.held[direction] = time.monotonic()
         self.set(self.level + direction * STEP)
         if not self.ramp:
@@ -117,8 +130,14 @@ class Buttons:
 
     def power(self, what):
         if what == "down":
-            self.power_at, self.summoning = time.monotonic(), False
+            self.power_at, self.summoning, self.powered = time.monotonic(), False, True
+            if time.monotonic() - self.held.get(1, 0) < COMBO_S:
+                self.set(self.before)
+                return self.screenshot()
             self.summon_timer = GLib.timeout_add(int(SUMMON_S * 1000), self.summon)
+            return
+        self.powered = False
+        if time.monotonic() - self.shot_at < 3:
             return
         if self.summon_timer:
             GLib.source_remove(self.summon_timer)
@@ -130,6 +149,28 @@ class Buttons:
         if self.power_timer:
             GLib.source_remove(self.power_timer)
         self.power_timer = GLib.timeout_add(int(DOUBLE_S * 1000), self.pressed)
+
+    def screenshot(self):
+        if time.monotonic() - self.shot_at < 1:
+            return
+        self.shot_at = time.monotonic()
+        if self.summon_timer:
+            GLib.source_remove(self.summon_timer)
+            self.summon_timer = 0
+        if self.ramp:
+            GLib.source_remove(self.ramp)
+            self.ramp = 0
+        self.hide()
+        GLib.timeout_add(120, self.capture)
+
+    def capture(self):
+        SHOTS.mkdir(exist_ok=True)
+        path = SHOTS / f"Screenshot-{time.strftime('%Y%m%d-%H%M%S')}.png"
+        subprocess.run(["grim", str(path)])
+        log(f"screenshot {path.name}")
+        self.flash.set_visible(True)
+        GLib.timeout_add(150, lambda: self.flash.set_visible(False) or False)
+        return False
 
     def summon(self):
         self.summon_timer, self.summoning = 0, True
