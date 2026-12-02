@@ -235,6 +235,9 @@ class Alfred(App):
         summon = Gio.SimpleAction(name="summon", parameter_type=GLib.VariantType("s"))
         summon.connect("activate", lambda _, what: self.summon(what.get_string()))
         self.add_action(summon)
+        ask = Gio.SimpleAction(name="ask", parameter_type=GLib.VariantType("s"))
+        ask.connect("activate", lambda _, text: setattr(self, "summoned", True) or self.ask(text.get_string()))
+        self.add_action(ask)
         self.summon_state = Gio.SimpleAction.new_stateful("summon-state", None, GLib.Variant("a{ss}", {}))
         self.add_action(self.summon_state)
         self.summoned, self.calls, self.clearing, self.asking, self.clip = False, {}, 0, 0, None
