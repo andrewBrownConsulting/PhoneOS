@@ -718,7 +718,9 @@ class Music(App):
 
     def hints(self):
         page = self.pages.get_visible_child_name()
-        queued = bool(self.current())
+        song = self.current()
+        queued = bool(song)
+        self.state_text(f"Music: {'playing' if self.playing else 'paused'} {song['title']} by {song['artist']}" if song else "Music: nothing playing")
         skips = {"left": "media-skip-backward-symbolic", "right": "media-skip-forward-symbolic"} if queued else {}
         if page in ("now", "lyrics"):
             tap = "media-playback-pause-symbolic" if self.playing else "media-playback-start-symbolic"

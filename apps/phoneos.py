@@ -18,6 +18,7 @@ U = SCREEN.width / 400
 Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONTEXT = os.path.expanduser("~/.cache/phoneos/context")
+STATE = os.path.expanduser("~/.cache/phoneos/state")
 CSS = 'window { background: #0f0f14; color: #ffffff; font-family: "Droid Sans"; }\n'
 
 
@@ -93,6 +94,13 @@ class App(Gtk.Application):
         if not os.path.exists(path) or open(path).read() != text:
             with open(path, "w") as f:
                 f.write(text)
+
+    def state_text(self, text):
+        if text != getattr(self, "stated", None):
+            os.makedirs(STATE, exist_ok=True)
+            with open(os.path.join(STATE, f"{self.name}.txt"), "w") as f:
+                f.write(text)
+            self.stated = text
 
     def answer(self, call_id, text):
         log(f"tool answer {text}")

@@ -132,6 +132,7 @@ class Headphones(App):
         self.searching.set_visible(self.search)
         self.show_hero()
         self.hints()
+        self.state_text("Headphones: " + self.tool_headphones_status(None))
         return False
 
     def status(self, path, dev):

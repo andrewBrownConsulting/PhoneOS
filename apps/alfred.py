@@ -1,3 +1,4 @@
+import ctypes
 import io
 import json
 import re
@@ -8,19 +9,23 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from datetime import date, datetime
 from pathlib import Path
 
 import gi
+import numpy
 
 gi.require_version("Gst", "1.0")
-from phoneos import CONTEXT, HERE, U, App, log, open_app, sway
+from phoneos import CONTEXT, HERE, STATE, U, App, log, open_app, sway
 from gi.repository import Gio, GLib, Gst, Gtk, Pango
 
 DATA = Path.home() / ".local/share/alfred"
 MODEL = DATA / "models/Qwen3-1.7B-Q4_K_M.gguf"
+VOICE = DATA / "voices/en_GB-alan-medium.onnx"
+CLAUSES = {0x80028: ".", 0x82028: "?", 0x8302D: "!", 0x41014: ", ", 0x4001E: ": ", 0x4101E: "; "}
 CHATS = DATA / "v2"
 HEARD = Path.home() / "Voice/heard"
 SERVER = "http://127.0.0.1:8081"
@@ -173,6 +178,43 @@ def catalogue():
     return tools, owners
 
 
+class Voice:
+    def __init__(self):
+        import onnxruntime
+
+        config = json.loads(VOICE.with_suffix(".onnx.json").read_text())
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads, options.inter_op_num_threads = 2, 1
+        self.session = onnxruntime.InferenceSession(str(VOICE), options)
+        self.ids, self.rate, scales = config["phoneme_id_map"], config["audio"]["sample_rate"], config["inference"]
+        self.scales = numpy.array([scales["noise_scale"], scales["length_scale"], scales["noise_w"]], dtype=numpy.float32)
+        self.espeak = ctypes.CDLL("libespeak-ng.so.1")
+        self.espeak.espeak_TextToPhonemesWithTerminator.restype = ctypes.c_char_p
+        self.espeak.espeak_Initialize(2, 0, None, 0)
+        self.espeak.espeak_SetVoiceByName(config["espeak"]["voice"].encode())
+
+    def sentences(self, text):
+        data = ctypes.create_string_buffer(text.encode())
+        pointer, end, found, sentence = ctypes.c_void_p(ctypes.addressof(data)), ctypes.c_int(), [], ""
+        while pointer.value:
+            phonemes = self.espeak.espeak_TextToPhonemesWithTerminator(ctypes.byref(pointer), 1, 2, ctypes.byref(end))
+            if phonemes is None:
+                break
+            sentence += phonemes.decode() + CLAUSES.get(end.value & 0xFFFFF, "")
+            if end.value & 0x80000:
+                found, sentence = found + [sentence], ""
+        return found + [sentence] * bool(sentence.strip())
+
+    def pcm(self, phonemes):
+        ids = self.ids["^"] + self.ids["_"]
+        for c in unicodedata.normalize("NFD", phonemes):
+            ids += self.ids[c] + self.ids["_"] if c in self.ids else []
+        ids += self.ids["$"]
+        inputs = {"input": numpy.array([ids], dtype=numpy.int64), "input_lengths": numpy.array([len(ids)], dtype=numpy.int64), "scales": self.scales}
+        audio = self.session.run(None, inputs)[0].squeeze()
+        return (audio * (32767 / max(numpy.abs(audio).max(), 0.01))).clip(-32767, 32767).astype(numpy.int16).tobytes()
+
+
 class Alfred(App):
     name = "Alfred"
     css = CSS
@@ -185,6 +227,7 @@ class Alfred(App):
         self.summon_state = Gio.SimpleAction.new_stateful("summon-state", None, GLib.Variant("a{ss}", {}))
         self.add_action(self.summon_state)
         self.summoned, self.calls, self.clearing, self.asking, self.clip = False, {}, 0, 0, None
+        self.voice, self.player, self.speech, self.speaking = None, None, 0, threading.Lock()
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.bus.signal_subscribe(None, "org.gtk.Actions", "Changed", None, None, 0, self.tool_changed)
 
@@ -427,6 +470,8 @@ class Alfred(App):
 
     def summon(self, what):
         log(f"summon {what}")
+        if what in ("start", "cancel", "dismiss"):
+            self.hush()
         if what == "start" and not self.recorder:
             if not self.win:
                 self.activate()
@@ -481,7 +526,8 @@ class Alfred(App):
             return "My model isn't running"
         tools, owners = catalogue()
         facts = "".join(f"\n{p.read_text().strip()}" for p in sorted(Path(CONTEXT).glob("*.txt"))) if Path(CONTEXT).is_dir() else ""
-        body = {"messages": [{"role": "system", "content": SUMMON + facts}, {"role": "user", "content": text or "Hello"}], "tools": tools,
+        now = "; ".join(p.read_text().strip() for p in sorted(Path(STATE).glob("*.txt")) if self.running(f"org.phoneos.{p.stem}")) if text and Path(STATE).is_dir() else ""
+        body = {"messages": [{"role": "system", "content": SUMMON + facts}, {"role": "user", "content": f"(Phone now: {now}.)\n{text}" if now else text or "Hello"}], "tools": tools,
                 "chat_template_kwargs": {"enable_thinking": False}, "id_slot": 1, "cache_prompt": True, "max_tokens": 1 if text is None else 200}
         request = urllib.request.Request(base + "/v1/chat/completions", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
         message = json.loads(urllib.request.urlopen(request, timeout=300).read())["choices"][0]["message"]
@@ -543,11 +589,51 @@ class Alfred(App):
     def replied(self, text, reply):
         log(f"summon reply {reply!r}")
         self.show_summon("", reply, "", READ_S + len(reply) // 20)
+        self.speak(reply)
         chat = json.loads(ASSISTANT.read_text()) if ASSISTANT.exists() else {"title": "Assistant", "messages": []}
         chat["messages"] += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
         chat["updated"] = time.time()
         ASSISTANT.write_text(json.dumps(chat))
         return False
+
+    def speak(self, text):
+        self.hush()
+        threading.Thread(target=self.say, args=(text, self.speech), daemon=True).start()
+
+    def hush(self):
+        self.speech += 1
+        if self.player and self.player.poll() is None:
+            log("speech stopped")
+            self.player.kill()
+
+    def say(self, text, speech):
+        with self.speaking:
+            started, player = time.monotonic(), None
+            try:
+                self.voice = self.voice or Voice()
+                for phonemes in self.voice.sentences(" ".join(re.sub(r"[*#`_~|]", " ", text).split())):
+                    pcm = self.voice.pcm(phonemes)
+                    if speech != self.speech:
+                        return
+                    if not player:
+                        player = self.player = subprocess.Popen(["pw-cat", "--playback", "--raw", "--rate", str(self.voice.rate), "--channels", "1", "--format", "s16", "--latency", "50ms", "-"],
+                                                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        log(f"speaking {time.monotonic() - started:.2f}s after the reply")
+                        if speech != self.speech:
+                            player.kill()
+                    player.stdin.write(pcm)
+                if player:
+                    player.stdin.close()
+                    player.wait()
+                    log(f"spoke for {time.monotonic() - started:.1f}s")
+            except Exception as e:
+                if player:
+                    player.kill()
+                if speech == self.speech:
+                    log(f"speech failed: {e}")
+            finally:
+                if player:
+                    player.wait()
 
     def type(self):
         self.entry.grab_focus()

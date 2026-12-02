@@ -128,6 +128,7 @@ class Wifi(App):
         self.scroll.set_visible(on)
         current = self.dev.get_active_access_point()
         here = ssid_of(current) if current and self.dev.get_state() == NM.DeviceState.ACTIVATED else None
+        self.state_text(f"Wi-Fi: connected to {here}" if here else "Wi-Fi: on, not connected" if on else "Wi-Fi: off")
         best = {}
         for ap in self.dev.get_access_points() if on else []:
             ssid = ssid_of(ap)
