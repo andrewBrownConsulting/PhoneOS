@@ -14,6 +14,7 @@ REPORT = Path.home() / ".cache/phoneos/last-gesture"
 TUNE = {"swipe_speed": 0.35, "decide": 30, "wheel_arm_ms": 250, "hold_ms": 400, "wheel_step": 30, "deadzone": 20}
 DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
 BAR = int(36 * U)
+CARET = 8 * U
 CONFIRM_S = 1.0
 SPIN_S, TAIL, SEGMENTS = 1.2, 0.35, 24
 TAP_WAIT_MS = 250
@@ -93,7 +94,8 @@ class Pad:
         self.keybar.get_child().append(handle)
         self.keybar.get_child().append(Gtk.Box(hexpand=True))
         pull = Gtk.GestureDrag()
-        pull.connect("drag-begin", lambda *_: setattr(self, "pull_at", time.monotonic()))
+        pull.connect("drag-begin", self.grabbed)
+        pull.connect("drag-update", self.slid)
         pull.connect("drag-end", self.pulled)
         self.keybar.add_controller(pull)
         self.bus.signal_subscribe("sm.puri.OSK0", "org.freedesktop.DBus.Properties", "PropertiesChanged", "/sm/puri/OSK0", None, 0, self.keyboard)
@@ -121,8 +123,21 @@ class Pad:
             self.win.set_visible(not shown)
             self.keybar.set_visible(shown)
 
+    def grabbed(self, *_):
+        self.pull_at, self.caret_x = time.monotonic(), None
+
+    def slid(self, gesture, dx, dy):
+        if self.caret_x is None:
+            if abs(dx) <= MOVE or abs(dx) <= abs(dy):
+                return
+            self.caret_x = dx
+        steps = int((dx - self.caret_x) / CARET)
+        if steps:
+            self.caret_x += steps * CARET
+            self.send(f"cursor:{steps}")
+
     def pulled(self, gesture, dx, dy):
-        if abs(dy) <= MOVE or abs(dy) <= abs(dx):
+        if self.caret_x is not None or abs(dy) <= MOVE or abs(dy) <= abs(dx):
             return
         log("keyboard dismissed")
         self.bus.call("sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "SetVisible", GLib.Variant("(b)", (False,)), None, 0, -1, None, None)

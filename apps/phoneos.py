@@ -114,7 +114,14 @@ class App(Gtk.Application):
 
     def received(self, gesture):
         log(f"pad {gesture}")
+        if gesture.startswith("cursor:"):
+            return self.caret(Gtk.MovementStep.LOGICAL_POSITIONS, int(gesture[7:]))
         self.gesture(gesture)
+
+    def caret(self, step, count):
+        focus = self.win and self.win.get_focus()
+        if isinstance(focus, (Gtk.Text, Gtk.TextView)):
+            focus.emit("move-cursor", step, count, False)
 
     def do_activate(self):
         if self.win:

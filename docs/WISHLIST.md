@@ -9,8 +9,10 @@ Things we want but have not built, newest first. Each says why it waits.
   prepare) or a kernel with it.
 - **Voice self-training:** a GPU on the home server to make the nightly training and the 4B model fast.
 - **Alfred:** duck the music while Alfred speaks; deleting a photo from Gallery (it has no delete-with-undo yet).
-- **Keyboard** (suggestion bar, enlarged key above the thumb, hold space to move the cursor): squeekboard 1.43.1
-  can't do any of them by configuration; the route is replacing it with stevia (with hunspell or presage).
+- **Keyboard** (suggestion bar, swipe typing, autocorrect, enlarged key above the thumb): squeekboard 1.43.1
+  can't do any of them. Stevia 0.55 (hunspell or presage completion) refuses to start under Sway because it
+  requires phoc's zphoc_device_state_v1 (pos-wayland.c, pos_wayland_has_wl_protcols); a three-line patch making
+  it optional, upstreamed, would open that route. Cursor movement is done: drag the keyboard bar sideways.
 - **Microphone after a bad boot:** on boots where SLIMbus logs "QMI wait timeout" every microphone records
   silence until a reboot (not every time: the 2 Dec 02:37 boot logged it and the mics worked). Alfred and Train my voice
   now notice all-zero recordings and say a restart fixes it; recovering without a reboot needs the kernel fix.

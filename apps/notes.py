@@ -11,6 +11,7 @@ NOTES = Path.home() / "Notes"
 TRASH = NOTES / ".trash"
 PINS = NOTES / ".pinned"
 UNDO_S = 6
+MOVES = {"drag-left": (Gtk.MovementStep.LOGICAL_POSITIONS, -1), "drag-right": (Gtk.MovementStep.LOGICAL_POSITIONS, 1), "drag-up": (Gtk.MovementStep.DISPLAY_LINES, -1), "drag-down": (Gtk.MovementStep.DISPLAY_LINES, 1)}
 CSS = f"""
 .heading {{ font-size: {28 * U}px; font-weight: 700; margin: {16 * U}px {24 * U}px {8 * U}px; }}
 list {{ background: none; margin: 0 {16 * U}px {16 * U}px; }}
@@ -177,7 +178,7 @@ class Notes(App):
     def hints(self):
         if self.pages.get_visible_child_name() == "edit":
             box = re.match(r"\s*([□▣]) ", self.line()[1])
-            return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic", right="checkbox-checked-symbolic" if box and box[1] == "□" else "checkbox-symbolic")
+            return self.hint(wheel="1", tap="input-keyboard-symbolic", down="input-keyboard-symbolic", right="checkbox-checked-symbolic" if box and box[1] == "□" else "checkbox-symbolic")
         item = self.notes[self.at] if self.at is not None else None
         picked, folder = isinstance(item, Note), isinstance(item, Path)
         tap = "document-new-symbolic" if self.at == 0 else "go-next-symbolic" if picked else "folder-open-symbolic" if folder else ""
@@ -191,6 +192,12 @@ class Notes(App):
                 self.type()
             elif gesture == "right":
                 self.tick()
+            elif gesture in MOVES:
+                self.text.grab_focus()
+                self.caret(*MOVES[gesture])
+            elif gesture.startswith("wheel-"):
+                self.text.grab_focus()
+                self.caret(Gtk.MovementStep.WORDS, min(int(gesture.split(":")[1]), 20) * (1 if gesture.startswith("wheel-next") else -1))
         elif gesture == "back" and self.dir != NOTES:
             self.dir = self.dir.parent
             self.load(keep=self.dir / self.heading.get_label())
