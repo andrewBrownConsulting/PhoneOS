@@ -1,4 +1,5 @@
 import faulthandler
+import json
 import os
 import signal
 import subprocess
@@ -66,7 +67,28 @@ class App(Gtk.Application):
         self.add_action(pad)
         self.state = Gio.SimpleAction.new_stateful("pad-state", None, GLib.Variant("a{ss}", {}))
         self.add_action(self.state)
+        tool = Gio.SimpleAction(name="tool", parameter_type=GLib.VariantType("s"))
+        tool.connect("activate", lambda _, call: self.called(json.loads(call.get_string())))
+        self.add_action(tool)
+        self.tool_result = Gio.SimpleAction.new_stateful("tool-result", None, GLib.Variant("s", ""))
+        self.add_action(self.tool_result)
         self.win = None
+
+    def called(self, call):
+        log(f"tool {call['name']} {call.get('args', {})}")
+        if not self.win:
+            self.activate()
+        handler = getattr(self, f"tool_{call['name']}", None)
+        try:
+            text = handler(call["id"], **call.get("args", {})) if handler else f"I can't {call['name']} yet"
+        except Exception as e:
+            text = f"That didn't work: {e}"
+        if text is not None:
+            self.answer(call["id"], text)
+
+    def answer(self, call_id, text):
+        log(f"tool answer {text}")
+        self.tool_result.set_state(GLib.Variant("s", json.dumps({"id": call_id, "text": text})))
 
     def keyboard(self, visible):
         Gio.bus_get_sync(Gio.BusType.SESSION).call("sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "SetVisible", GLib.Variant("(b)", (visible,)), None, 0, -1, None, None)

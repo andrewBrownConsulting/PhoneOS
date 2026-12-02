@@ -15,8 +15,8 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gst", "1.0")
-from phoneos import U, App, log, open_app
-from gi.repository import GLib, Gst, Gtk, Pango
+from phoneos import HERE, U, App, log, open_app, sway
+from gi.repository import Gio, GLib, Gst, Gtk, Pango
 
 DATA = Path.home() / ".local/share/alfred"
 MODEL = DATA / "models/Qwen3-1.7B-Q4_K_M.gguf"
@@ -28,6 +28,9 @@ RECORD = "pulsesrc ! audioconvert ! audioresample ! audio/x-raw,rate=16000,chann
 RATE, LIVE_MS, MIN_S, LIVE_S = 16000, 300, 0.6, 10
 MODEL_NAME = "Qwen 3 1.7B · on this phone"
 SYSTEM = "You are Alfred, a helpful assistant on Andy's phone. Answer briefly and plainly."
+SUMMON = "You are Alfred, the assistant built into Andy's phone. When a request matches one of your tools, call it. Otherwise answer in one or two short sentences."
+ASSISTANT = CHATS / "assistant.json"
+READ_S, TOOL_S = 4, 20
 UNDO_S = 6
 CSS = f"""
 .heading {{ font-size: {32 * U}px; font-weight: 700; margin: {16 * U}px {24 * U}px {12 * U}px; }}
@@ -79,7 +82,7 @@ def start(base, path, command):
 
 
 def start_server():
-    return start(SERVER, "/health", ["llama-server", "-m", str(MODEL), "--host", "127.0.0.1", "--port", "8081", "-c", "4096", "-t", "4", "--jinja"])
+    return start(SERVER, "/health", ["llama-server", "-m", str(MODEL), "--host", "127.0.0.1", "--port", "8081", "-c", "8192", "-np", "2", "-t", "4", "--jinja"])
 
 
 def start_ears():
@@ -106,9 +109,30 @@ def wav(pcm):
     return out.getvalue()
 
 
+def catalogue():
+    tools, owners = [], {}
+    for path in sorted(Path(HERE).glob("*.tools.json")):
+        found = json.loads(path.read_text())
+        for tool in found["tools"]:
+            owners[tool["name"]] = (found["app"], tool.get("open", False))
+            tools.append({"type": "function", "function": {k: tool[k] for k in ("name", "description", "parameters")}})
+    return tools, owners
+
+
 class Alfred(App):
     name = "Alfred"
     css = CSS
+
+    def __init__(self):
+        super().__init__()
+        summon = Gio.SimpleAction(name="summon", parameter_type=GLib.VariantType("s"))
+        summon.connect("activate", lambda _, what: self.summon(what.get_string()))
+        self.add_action(summon)
+        self.summon_state = Gio.SimpleAction.new_stateful("summon-state", None, GLib.Variant("a{ss}", {}))
+        self.add_action(self.summon_state)
+        self.summoned, self.calls, self.clearing = False, {}, 0
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self.bus.signal_subscribe(None, "org.gtk.Actions", "Changed", None, None, 0, self.tool_changed)
 
     def build(self):
         CHATS.mkdir(parents=True, exist_ok=True)
@@ -140,7 +164,7 @@ class Alfred(App):
         self.pages.add_named(thread, "thread")
         self.load()
         self.recorder, self.listening, self.guess = None, False, None
-        threading.Thread(target=lambda: GLib.idle_add(self.loaded, start_server() and start_ears()), daemon=True).start()
+        threading.Thread(target=lambda: GLib.idle_add(self.loaded, start_server() and start_ears() and self.warm()), daemon=True).start()
         return self.pages
 
     def loaded(self, ok):
@@ -180,7 +204,7 @@ class Alfred(App):
 
     def hints(self):
         if self.pages.get_visible_child_name() == "thread":
-            if self.listening:
+            if self.listening and not self.summoned:
                 return self.hint(label=self.listening, **{"class": "loading" if self.listening == "Transcribing" else "listen", "edges": "0"})
             waiting = (self.busy and not self.answer) or not self.ready
             return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic", hold="audio-input-microphone-symbolic", **{"class": "loading" if waiting else ""})
@@ -243,8 +267,9 @@ class Alfred(App):
     def listen(self):
         if self.busy:
             self.stop = True
-        self.win.set_focus(None)
-        self.keyboard(False)
+        if not self.summoned:
+            self.win.set_focus(None)
+            self.keyboard(False)
         self.pcm, self.guessing, self.guess = bytearray(), False, None
         self.recorder = Gst.parse_launch(RECORD)
         self.recorder.get_by_name("sink").connect("new-sample", self.sample)
@@ -282,6 +307,8 @@ class Alfred(App):
         self.guessing = False
         if not self.recorder or not text:
             return False
+        if self.summoned:
+            return self.show_summon("Listening", text, "listen") and False
         if not self.guess:
             self.guess = self.bubble("user", "")
             self.guess.set_opacity(0.6)
@@ -308,6 +335,9 @@ class Alfred(App):
 
     def transcribed(self, text, keep):
         log(f"heard {text!r} {time.monotonic() - self.released:.2f}s after release")
+        if self.summoned:
+            self.listening = False
+            return self.ask(text) if text else self.show_summon("", "Didn't catch that", "", READ_S) and False
         if self.guess:
             self.bubbles.remove(self.guess)
             self.guess = None
@@ -326,6 +356,110 @@ class Alfred(App):
     def unlisten(self):
         self.listening = False
         self.hints()
+        return False
+
+    def summon(self, what):
+        log(f"summon {what}")
+        if what == "start" and not self.recorder:
+            if not self.win:
+                self.activate()
+            self.summoned = True
+            self.show_summon("Listening", "", "listen")
+            self.listen()
+        elif what in ("end", "cancel") and self.summoned and self.recorder:
+            self.show_summon("Thinking" if what == "end" else "", "", "loading" if what == "end" else "")
+            self.heard(what == "end")
+            if what == "cancel":
+                self.end_summon()
+        elif what == "dismiss":
+            self.end_summon()
+
+    def show_summon(self, label, text, cls, seconds=0):
+        self.summon_state.set_state(GLib.Variant("a{ss}", {"label": label, "text": text, "class": cls, "edges": "0"}))
+        if self.clearing:
+            GLib.source_remove(self.clearing)
+            self.clearing = 0
+        if seconds:
+            self.clearing = GLib.timeout_add_seconds(seconds, self.end_summon)
+        return True
+
+    def end_summon(self):
+        self.summoned, self.clearing = False, 0
+        self.summon_state.set_state(GLib.Variant("a{ss}", {}))
+        return False
+
+    def ask(self, text):
+        self.show_summon("Thinking", text, "loading")
+        threading.Thread(target=self.answer_summon, args=(text,), daemon=True).start()
+        return False
+
+    def answer_summon(self, text):
+        try:
+            reply = self.act(text)
+        except (OSError, ValueError, KeyError) as e:
+            log(f"summon failed: {e}")
+            reply = "Sorry, I couldn't do that"
+        GLib.idle_add(self.replied, text, reply)
+
+    def act(self, text):
+        if not start_server():
+            return "My model isn't running"
+        tools, owners = catalogue()
+        body = {"messages": [{"role": "system", "content": SUMMON}, {"role": "user", "content": text or "Hello"}], "tools": tools,
+                "chat_template_kwargs": {"enable_thinking": False}, "id_slot": 1, "cache_prompt": True, "max_tokens": 1 if text is None else 200}
+        request = urllib.request.Request(SERVER + "/v1/chat/completions", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        message = json.loads(urllib.request.urlopen(request, timeout=300).read())["choices"][0]["message"]
+        for call in message.get("tool_calls") or []:
+            name = call["function"]["name"]
+            if name in owners:
+                return self.use(name, json.loads(call["function"].get("arguments") or "{}"), *owners[name])
+        return (message.get("content") or "").strip() or "I'm not sure how to help with that"
+
+    def warm(self):
+        started = time.monotonic()
+        try:
+            self.act(None)
+        except (OSError, ValueError, KeyError) as e:
+            log(f"warm failed: {e}")
+        log(f"summon prompt cached in {time.monotonic() - started:.1f}s")
+        return True
+
+    def use(self, name, args, app, opens):
+        app_id = f"org.phoneos.{app}"
+        log(f"tool {name} {args} on {app}")
+        if opens:
+            GLib.idle_add(lambda: open_app(app_id) and False)
+        elif not self.running(app_id):
+            sway(f"exec python3 {HERE}/{app.lower()}.py")
+        for _ in range(100):
+            if self.running(app_id):
+                break
+            time.sleep(0.1)
+        call_id, done = uuid.uuid4().hex, threading.Event()
+        self.calls[call_id] = [done, None]
+        call = GLib.Variant("s", json.dumps({"id": call_id, "name": name, "args": args}))
+        self.bus.call_sync(app_id, "/" + app_id.replace(".", "/"), "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("tool", [call], {})), None, 0, -1, None)
+        done.wait(TOOL_S)
+        return self.calls.pop(call_id)[1] or f"{app} didn't answer"
+
+    def running(self, app_id):
+        return self.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", GLib.Variant("(s)", (app_id,)), None, 0, -1, None).unpack()[0]
+
+    def tool_changed(self, bus, sender, path, interface, signal, params):
+        changed = params.unpack()[2]
+        if "tool-result" in changed:
+            result = json.loads(changed["tool-result"] or "{}")
+            if result.get("id") in self.calls:
+                self.calls[result["id"]][1] = result["text"]
+                self.calls[result["id"]][0].set()
+
+    def replied(self, text, reply):
+        log(f"summon reply {reply!r}")
+        self.show_summon("", reply, "", READ_S + len(reply) // 20)
+        chat = json.loads(ASSISTANT.read_text()) if ASSISTANT.exists() else {"title": "Assistant", "messages": []}
+        chat["messages"] += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
+        chat["updated"] = time.time()
+        ASSISTANT.write_text(json.dumps(chat))
         return False
 
     def type(self):
@@ -352,7 +486,7 @@ class Alfred(App):
         threading.Thread(target=self.generate, args=(messages,), daemon=True).start()
 
     def generate(self, messages):
-        body = json.dumps({"messages": messages, "stream": True, "chat_template_kwargs": {"enable_thinking": False}}).encode()
+        body = json.dumps({"messages": messages, "stream": True, "chat_template_kwargs": {"enable_thinking": False}, "id_slot": 0, "cache_prompt": True}).encode()
         try:
             if not start_server():
                 raise OSError("the model is not running")

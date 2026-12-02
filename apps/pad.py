@@ -35,6 +35,7 @@ CSS = f"""
 
 .keybar {{ background: #16161e; }}
 .handle {{ background: #3a3a48; border-radius: 999px; min-width: {36 * U}px; min-height: {4 * U}px; }}
+.text {{ color: #e8e8ee; font-size: {16 * U}px; margin: {8 * U}px {24 * U}px 0; }}
 .label {{ font-size: {28 * U}px; font-weight: 700; font-feature-settings: "tnum"; }}
 """
 
@@ -43,8 +44,10 @@ class Pad:
     def __init__(self):
         style(CSS)
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self.summon, self.app_state = {}, {}
         self.hints = {key: Gtk.Image(css_classes=["hint"]) for key in HINTS}
         self.label = Gtk.Label(css_classes=["label"])
+        self.text = Gtk.Label(css_classes=["text"], wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=30)
         ring = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["ring"])
         self.dot = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["dot"])
         ring.append(self.dot)
@@ -52,7 +55,7 @@ class Pad:
         self.holdring = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["held"])
         self.holdring.append(self.hints["hold"])
         middle = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        for widget in (ring, self.label, self.holdring):
+        for widget in (ring, self.label, self.text, self.holdring):
             middle.append(widget)
         row = Gtk.CenterBox(start_widget=self.hints["left"], center_widget=middle, end_widget=self.hints["right"])
         self.pad = Gtk.CenterBox(orientation=Gtk.Orientation.VERTICAL, css_classes=["pad"])
@@ -84,6 +87,7 @@ class Pad:
         events = Gio.Subprocess.new(["swaymsg", "-m", "-t", "subscribe", '["window"]'], Gio.SubprocessFlags.STDOUT_PIPE)
         self.events = Gio.DataInputStream.new(events.get_stdout_pipe())
         self.read()
+        self.bus.signal_subscribe("org.phoneos.Alfred", "org.gtk.Actions", "Changed", "/org/phoneos/Alfred", None, 0, self.summoned)
         self.follow(focused())
 
     def keyboard(self, *signal):
@@ -120,12 +124,20 @@ class Pad:
             self.group.list_actions()
         return self.group
 
+    def summoned(self, *signal):
+        changed = signal[-1].unpack()[2]
+        if "summon-state" in changed:
+            self.summon = changed["summon-state"]
+            self.show()
+
     def changed(self, group, name):
         if group is self.group and name == "pad-state":
             self.show(group.get_action_state(name).unpack())
 
-    def show(self, state):
-        self.state = {**DEFAULT, **state}
+    def show(self, state=None):
+        if state is not None:
+            self.app_state = state
+        self.state = {**DEFAULT, **(self.summon or self.app_state)}
         for key in HINTS:
             value = self.state.get(key, "")
             self.hints[key].set_from_icon_name(value or None)
@@ -138,6 +150,8 @@ class Pad:
         self.dot.set_visible(not self.state.get("tap"))
         self.label.set_label(self.state.get("label", ""))
         self.label.set_visible(bool(self.label.get_label()))
+        self.text.set_label(self.state.get("text", ""))
+        self.text.set_visible(bool(self.text.get_label()))
         self.pad.set_css_classes(["pad", *self.state.get("class", "").split(), *["glide"] * bool(self.glider)])
         loading = "loading" in self.state.get("class", "").split()
         if loading and not self.spinner:
@@ -156,6 +170,10 @@ class Pad:
 
     def begin(self, gesture, x, y):
         self.stop_glide()
+        if self.summon:
+            self.mode = "cancelled"
+            self.bus.call("org.phoneos.Alfred", "/org/phoneos/Alfred", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("summon", [GLib.Variant("s", "dismiss")], {})), None, 0, -1, None, None)
+            return
         self.x, self.y, self.rest, self.mode, self.trail = x, y, None, None, []
         self.bottom = y > self.win.get_height() - EDGE
         self.timer = GLib.timeout_add(HOLD_MS, self.held)
@@ -225,6 +243,8 @@ class Pad:
             self.timer = 0
 
     def update(self, gesture, dx, dy):
+        if self.mode == "cancelled":
+            return
         if self.mode == "navigate":
             x, y = self.x + dx, self.y + dy
             self.inside = 0 <= x < self.win.get_width() and 0 <= y < self.win.get_height()

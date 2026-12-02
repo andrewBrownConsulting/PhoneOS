@@ -1,4 +1,5 @@
 import json
+import random
 import sys
 import threading
 import urllib.error
@@ -695,6 +696,60 @@ class Music(App):
             self.seek(self.scrub)
             self.scrub = None
         self.tick()
+
+    def tool_play_music(self, call_id, query=""):
+        wanted = query.strip().casefold()
+
+        def work():
+            lists = self.server.sub("getPlaylists").get("playlists", {}).get("playlist", [])
+            hit = next((p for p in lists if p["name"].casefold() == wanted), None)
+            if hit:
+                return hit["name"], [song_of(e) for e in self.server.sub("getPlaylist", id=hit["id"]).get("playlist", {}).get("entry", [])]
+            found = [song_of(e) for e in self.server.sub("search3", query=query, artistCount=0, albumCount=0, songCount=100).get("searchResult3", {}).get("song", [])]
+            by_artist = [song for song in found if wanted and wanted in song["artist"].casefold()]
+            if by_artist:
+                random.shuffle(by_artist)
+                return by_artist[0]["artist"], by_artist
+            return f"“{query}”", found
+
+        def done(result):
+            if isinstance(result, SignedOut):
+                return self.answer(call_id, "Music needs you to sign in first")
+            if isinstance(result, Exception):
+                return self.answer(call_id, "I couldn't reach Home Music")
+            source, songs = result
+            if not songs:
+                return self.answer(call_id, f"I couldn't find any {query}")
+            self.queue, self.source = songs, source
+            self.play(0)
+            self.show_page("now")
+            self.answer(call_id, f"Playing {songs[0]['title']} by {songs[0]['artist']}")
+
+        background(work, done)
+
+    def tool_pause_music(self, call_id):
+        if self.current() and self.playing:
+            self.toggle()
+        return "Paused" if self.current() else "Nothing is playing"
+
+    def tool_resume_music(self, call_id):
+        if self.current() and not self.playing:
+            self.toggle()
+        return f"Playing {self.current()['title']}" if self.current() else "There's nothing to play yet"
+
+    def tool_next_song(self, call_id):
+        self.skip(1)
+        return f"Playing {self.current()['title']}" if self.current() else "Nothing is playing"
+
+    def tool_previous_song(self, call_id):
+        self.skip(-1)
+        return f"Playing {self.current()['title']}" if self.current() else "Nothing is playing"
+
+    def tool_now_playing(self, call_id):
+        song = self.current()
+        if not song:
+            return "Nothing is playing"
+        return f"{song['title']} by {song['artist']}" + ("" if self.playing else ", paused")
 
     def back(self, page):
         if page == "menu":

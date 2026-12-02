@@ -33,7 +33,7 @@ class Buttons:
         style(CSS)
         os.environ.pop("LD_PRELOAD", None)
         self.level, self.asleep, self.hider, self.ramp, self.held = volume(), False, 0, 0, {}
-        self.power_at, self.power_timer, self.presses = None, 0, 0
+        self.power_at, self.power_timer, self.presses, self.summon_timer, self.summoning = None, 0, 0, 0, False
         self.bar = Gtk.DrawingArea()
         self.bar.set_draw_func(self.draw)
         self.win = Gtk.Window(child=self.bar, css_classes=["volume"], default_width=int(12 * U), default_height=int(256 * U))
@@ -117,16 +117,37 @@ class Buttons:
 
     def power(self, what):
         if what == "down":
-            self.power_at = time.monotonic()
+            self.power_at, self.summoning = time.monotonic(), False
+            self.summon_timer = GLib.timeout_add(int(SUMMON_S * 1000), self.summon)
             return
-        held = time.monotonic() - (self.power_at or time.monotonic())
-        if held >= SUMMON_S:
-            log("power hold: Alfred is not built yet")
-            return
+        if self.summon_timer:
+            GLib.source_remove(self.summon_timer)
+            self.summon_timer = 0
+        if self.summoning:
+            self.summoning = False
+            return self.alfred("end")
         self.presses += 1
         if self.power_timer:
             GLib.source_remove(self.power_timer)
         self.power_timer = GLib.timeout_add(int(DOUBLE_S * 1000), self.pressed)
+
+    def summon(self):
+        self.summon_timer, self.summoning = 0, True
+        log("power hold: summon Alfred")
+        if self.asleep:
+            self.sleep(False)
+        self.alfred("start")
+        return False
+
+    def alfred(self, what):
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        bus.call("org.phoneos.Alfred", "/org/phoneos/Alfred", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("summon", [GLib.Variant("s", what)], {})), None, 0, -1, None, self.called, what)
+
+    def called(self, bus, result, what):
+        try:
+            bus.call_finish(result)
+        except GLib.Error as e:
+            log(f"summon {what} failed: {e.message}")
 
     def pressed(self):
         self.power_timer, presses, self.presses = 0, self.presses, 0

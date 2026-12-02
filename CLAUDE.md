@@ -25,6 +25,12 @@ the least code possible. No code comments.
   off cancels. Hints are symbolic icon names
   (Adwaita, or apps/icons), never words; label is status text. Apps release hardware
   when their window loses focus. Switching is a Sway focus change; each app opens on its own workspace.
+- Universal Alfred: an app declares tools in apps/<app>.tools.json (name, description, JSON-schema parameters,
+  "open" to bring the app forward) and implements tool_<name>(call_id, **args) returning the reply text (or calling
+  self.answer(call_id, text) later). Alfred reads every *.tools.json, lets the model pick one, makes sure the app is
+  running, activates its `tool` action and waits for `tool-result`. A power-button hold summons Alfred from anywhere;
+  its `summon-state` (label, text, class) shows on the Pad over the focused app. llama-server keeps the summon prompt
+  with the tools in its own slot (id_slot 1, -np 2), so only the request itself is read each time.
 - V1 (~/LocalStorage/PhoneOS) is read-only reference: reuse ideas and, only where off-the-shelf fails,
   small proven pieces of code.
 
