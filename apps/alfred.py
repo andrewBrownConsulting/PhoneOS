@@ -24,7 +24,7 @@ CHATS = DATA / "v2"
 SERVER = "http://127.0.0.1:8081"
 HOME_BRAIN, HOME_NAME = "http://192.168.1.158:8092", "Qwen 3 4B · home"
 EARS, LIVE_EARS, SHORT_EARS = "http://127.0.0.1:8082", "http://127.0.0.1:8083", "http://127.0.0.1:8084"
-WHISPER, QUICK_WHISPER = DATA / "models/ggml-base.en.bin", DATA / "models/ggml-tiny.en.bin"
+WHISPER, QUICK_WHISPER = (next(p for p in (DATA / f"models/ggml-{size}.en-andy.bin", DATA / f"models/ggml-{size}.en.bin") if p.exists()) for size in ("base", "tiny"))
 RECORD = "pulsesrc ! audioconvert ! audioresample ! audio/x-raw,rate=16000,channels=1,format=S16LE ! appsink name=sink emit-signals=true sync=false"
 RATE, LIVE_MS, MIN_S, LIVE_S = 16000, 300, 0.6, 10
 MODEL_NAME = "Qwen 3 1.7B · on this phone"
