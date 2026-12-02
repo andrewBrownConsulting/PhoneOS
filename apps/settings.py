@@ -1,5 +1,6 @@
 import json
 import sys
+import threading
 from pathlib import Path
 
 import gi
@@ -62,6 +63,15 @@ class Settings(App):
         self.output_note = Gtk.Label(xalign=0, css_classes=["count"])
         box.append(self.output_name)
         box.append(self.output_note)
+        self.tuner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["row"])
+        self.tuner.append(Gtk.Label(label="Auto-tune the speaker", xalign=0, css_classes=["name"]))
+        self.tuned = Gtk.Label(xalign=0, wrap=True, css_classes=["gain"])
+        self.tuner.append(self.tuned)
+        click = Gtk.GestureClick()
+        click.connect("released", lambda *_: self.auto_tune())
+        self.tuner.add_controller(click)
+        box.append(self.tuner)
+        self.tuning = False
         self.sliders, self.rows, self.values = [], [], []
         for band, title, *_ in sound.BANDS:
             row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["row"])
@@ -98,8 +108,43 @@ class Settings(App):
         for slider, value, (band, *_) in zip(self.sliders, self.values, sound.BANDS):
             slider.set_value(self.gains[output][band])
             self.slid(slider, band, value)
+        self.tuner.set_visible(output == "speaker")
+        if not self.tuning:
+            self.tuned.set_label(self.describe(self.gains["tuning"]))
         at = keys.index(output)
-        self.hint(navigate="1", left="go-previous-symbolic" if at else "", right="go-next-symbolic" if at < len(keys) - 1 else "", tap="edit-undo-symbolic" if self.band is not None else "")
+        self.hint(navigate="1", left="go-previous-symbolic" if at else "", right="go-next-symbolic" if at < len(keys) - 1 else "",
+                  tap="edit-undo-symbolic" if self.band is not None else "", down="audio-speakers-symbolic" if output == "speaker" else "",
+                  **{"class": "loading" if self.tuning else ""})
+
+    def describe(self, tuning):
+        peaks = [f"{g:+.0f} dB at {f / 1000:.1f} kHz" if f >= 1000 else f"{g:+.0f} dB at {f} Hz" for f, g, _ in tuning["peaks"] if g]
+        return f"Tuned: bass below {tuning['rumble']} Hz cut" + "".join(f", {p}" for p in peaks) + ". Swipe down on the Pad to measure again"
+
+    def auto_tune(self):
+        if self.tuning or self.output != "speaker":
+            return
+        self.tuning = True
+        self.tuned.set_label("Measuring… you'll hear a hiss for five seconds. Keep the phone still and the room quiet")
+        self.show_output("speaker")
+
+        def run():
+            try:
+                tuning = sound.auto_tune(self.gains)
+                log(f"auto-tune {tuning}")
+                text = None
+            except OSError as e:
+                log(f"auto-tune failed: {e}")
+                text = f"Couldn't measure: {e}"
+            GLib.idle_add(self.tuned_done, text)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def tuned_done(self, text):
+        self.tuning = False
+        self.show_output(self.output)
+        if text:
+            self.tuned.set_label(text)
+        return False
 
     def slid(self, slider, band, value):
         gain = int(slider.get_value())
@@ -185,6 +230,8 @@ class Settings(App):
         if gesture == "back":
             self.band = self.pick(self.rows, None)
             self.go("menu")
+        elif gesture == "down":
+            self.auto_tune()
         elif gesture in ("left", "right"):
             self.show_output(keys[min(max(keys.index(self.output) + (1 if gesture == "right" else -1), 0), len(keys) - 1)])
         elif gesture in ("drag-up", "drag-down", "navigate"):

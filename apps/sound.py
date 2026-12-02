@@ -1,22 +1,28 @@
 import json
 import subprocess
 import sys
+import time
+import wave
 from pathlib import Path
 
 SAVED = Path.home() / ".config/phoneos/eq.json"
 CONF = Path.home() / ".config/pipewire/pipewire.conf.d/phoneos-eq.conf"
 BANDS = [("bass", "Bass", "bq_lowshelf", 100), ("lowmid", "Low mid", "bq_peaking", 400), ("mid", "Mid", "bq_peaking", 1200),
          ("presence", "Presence", "bq_peaking", 3500), ("treble", "Treble", "bq_highshelf", 9000)]
-OUTPUTS = [("speaker", "Speaker", 'node.name = "alsa_output.platform-sound.HiFi__Speaker__sink"'),
+SPEAKER, MIC = "alsa_output.platform-sound.HiFi__Speaker__sink", "alsa_input.platform-sound.HiFi__Mic2__source"
+OUTPUTS = [("speaker", "Speaker", f'node.name = "{SPEAKER}"'),
            ("wired", "Wired headphones", 'node.name = "alsa_output.platform-sound.HiFi__Headphones__sink"'),
            ("bluetooth", "Bluetooth headphones", 'device.api = "bluez5" media.class = "Audio/Sink"')]
-TUNING = {"speaker": [("rumble", "bq_highpass", 200, 0, 0.707), ("body", "bq_peaking", 500, 3, 1.0), ("harsh", "bq_peaking", 6200, -11, 1.4), ("hiss", "bq_peaking", 9000, -6, 1.2)]}
-LIMIT = 12
+TUNING = {"rumble": 200, "peaks": [[500, 3, 1.0], [6200, -11, 1.4], [9000, -6, 1.2], [1000, 0, 1.0]]}
+LIMIT, RATE, CUT, BOOST, SHARE = 12, 48000, -12, 4, 0.7
+CENTRES = [100 * 2 ** (i / 3) for i in range(23)]
 
 
 def load():
     saved = json.loads(SAVED.read_text()) if SAVED.exists() else {}
-    return {key: {band: saved.get(key, {}).get(band, 0) for band, *_ in BANDS} for key, *_ in OUTPUTS}
+    gains = {key: {band: saved.get(key, {}).get(band, 0) for band, *_ in BANDS} for key, *_ in OUTPUTS}
+    gains["tuning"] = saved.get("tuning", TUNING)
+    return gains
 
 
 def save(gains):
@@ -25,11 +31,15 @@ def save(gains):
     write_conf(gains)
 
 
+def tuning_nodes(tuning):
+    return [("rumble", "bq_highpass", tuning["rumble"], 0, 0.707)] + [(f"tune{i}", "bq_peaking", f, g, q) for i, (f, g, q) in enumerate(tuning["peaks"])]
+
+
 def conf(gains):
     chains = []
     for key, name, target in OUTPUTS:
-        nodes = [(n, label, freq, gain, q) for n, label, freq, gain, q in TUNING.get(key, [])] + [(band, label, freq, gains[key][band], 0.9) for band, _, label, freq in BANDS]
-        graph = "\n".join(f'{{ type = builtin name = {n} label = {label} control = {{ "Freq" = {freq}.0 "Q" = {q} "Gain" = {float(gain)} }} }}' for n, label, freq, gain, q in nodes)
+        nodes = (tuning_nodes(gains["tuning"]) if key == "speaker" else []) + [(band, label, freq, gains[key][band], 0.9) for band, _, label, freq in BANDS]
+        graph = "\n".join(f'{{ type = builtin name = {n} label = {label} control = {{ "Freq" = {float(freq)} "Q" = {float(q)} "Gain" = {float(gain)} }} }}' for n, label, freq, gain, q in nodes)
         links = "\n".join(f'{{ output = "{a[0]}:Out" input = "{b[0]}:In" }}' for a, b in zip(nodes, nodes[1:]))
         chains.append(f"""{{ name = libpipewire-module-filter-chain args = {{
 node.description = "{name} EQ" media.name = "{name} EQ"
@@ -50,13 +60,107 @@ def write_conf(gains):
     return True
 
 
+def set_params(key, params, wait=False):
+    body = " ".join(f'"{name}" {float(value)}' for name, value in params.items())
+    run = subprocess.run if wait else subprocess.Popen
+    run(["pw-cli", "set-param", f"effect_input.eq_{key}", "Props", f"{{ params = [ {body} ] }}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def apply(key, band, gain):
-    subprocess.Popen(["pw-cli", "set-param", f"effect_input.eq_{key}", "Props", f'{{ params = [ "{band}:Gain" {float(gain)} ] }}'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    set_params(key, {f"{band}:Gain": gain})
+
+
+def apply_tuning(gains, bypass=False):
+    params = {}
+    for n, _, freq, gain, q in tuning_nodes(gains["tuning"]):
+        params.update({f"{n}:Freq": 20 if bypass and n == "rumble" else freq, f"{n}:Q": q})
+        if n != "rumble":
+            params[f"{n}:Gain"] = 0 if bypass else gain
+    params.update({f"{band}:Gain": 0 if bypass else gains["speaker"][band] for band, *_ in BANDS})
+    set_params("speaker", params, wait=True)
 
 
 def current():
     sink = subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True).stdout
     return "bluetooth" if sink.startswith("bluez") else "wired" if "Headphones" in sink else "speaker"
+
+
+def peak_db(np, f, f0, gain, q):
+    a, w0 = 10 ** (gain / 40), 2 * np.pi * f0 / RATE
+    alpha = np.sin(w0) / (2 * q)
+    b = [1 + alpha * a, -2 * np.cos(w0), 1 - alpha * a]
+    c = [1 + alpha / a, -2 * np.cos(w0), 1 - alpha / a]
+    z = np.exp(-1j * 2 * np.pi * np.asarray(f) / RATE)
+    return 20 * np.log10(np.abs((b[0] + b[1] * z + b[2] * z * z) / (c[0] + c[1] * z + c[2] * z * z)))
+
+
+def bands(np, x):
+    x = x[: len(x) // RATE * RATE]
+    power, f = np.abs(np.fft.rfft(x)) ** 2, np.fft.rfftfreq(len(x), 1 / RATE)
+    return np.array([10 * np.log10(power[(f >= c / 2 ** (1 / 6)) & (f < c * 2 ** (1 / 6))].sum() + 1e-12) for c in CENTRES])
+
+
+def measure(np):
+    spectrum = np.fft.rfft(np.random.randn(RATE * 5))
+    spectrum[1:] /= np.sqrt(np.fft.rfftfreq(RATE * 5, 1 / RATE)[1:])
+    spectrum[0] = 0
+    noise = np.fft.irfft(spectrum, RATE * 5)
+    noise = noise / np.abs(noise).max() * 0.5
+    with wave.open("/tmp/phoneos-pink.wav", "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes((noise * 32767).astype("<i2").tobytes())
+    volume = subprocess.run(["pactl", "get-sink-volume", SPEAKER], capture_output=True, text=True).stdout.split("/")
+    subprocess.run(["pactl", "set-sink-volume", SPEAKER, "100%"])
+    recorder = subprocess.Popen(["parecord", "-d", MIC, f"--rate={RATE}", "--channels=1", "--format=s16le", "--file-format=wav", "/tmp/phoneos-heard.wav"])
+    time.sleep(0.5)
+    subprocess.run(["paplay", "--volume=65536", "-d", SPEAKER, "/tmp/phoneos-pink.wav"])
+    time.sleep(0.3)
+    recorder.terminate()
+    recorder.wait()
+    if len(volume) > 1:
+        subprocess.run(["pactl", "set-sink-volume", SPEAKER, volume[1].strip()])
+    with wave.open("/tmp/phoneos-heard.wav") as w:
+        heard = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float) / 32768
+    if np.abs(heard).max() < 0.03:
+        raise OSError("the microphone barely heard the speaker")
+    response = bands(np, heard[int(0.6 * RATE): int(5.4 * RATE)]) - bands(np, noise)
+    centres = np.array(CENTRES)
+    return response - np.median(response[(centres > 800) & (centres < 4000)])
+
+
+def fit(np, response):
+    centres = np.array(CENTRES)
+    rumble = float(min(max(next((c for c in CENTRES if response[CENTRES.index(c)] > -15), 200) * 0.6, 120), 400))
+    error = np.where((centres >= rumble * 1.5) & (centres <= 12000), response, 0.0)
+    peaks, used = [], np.zeros(len(CENTRES), bool)
+    for _ in range(4):
+        at = int(np.argmax(np.where(used, 0, np.abs(error))))
+        gain = float(np.clip(-error[at] * SHARE, CUT, BOOST))
+        if abs(gain) < 1.5:
+            break
+        wide = all(0 <= i < len(error) and error[i] * error[at] > 0 and abs(error[i]) > abs(error[at]) / 2 for i in (at - 1, at + 1))
+        peak = [round(CENTRES[at]), round(gain, 1), 0.9 if wide else 1.4]
+        peaks.append(peak)
+        used[max(at - 1, 0): at + 2] = True
+        error = error + np.where(error != 0, peak_db(np, centres, *peak), 0)
+    boost = sum(peak_db(np, centres, *p) for p in peaks) if peaks else np.zeros(len(CENTRES))
+    if boost.max() > BOOST:
+        peaks = [[f, round(g * BOOST / boost.max(), 1) if g > 0 else g, q] for f, g, q in peaks]
+    peaks += [[1000, 0, 1.0]] * (4 - len(peaks))
+    return {"rumble": round(rumble), "peaks": peaks}
+
+
+def auto_tune(gains):
+    import numpy as np
+    apply_tuning(gains, bypass=True)
+    try:
+        gains["tuning"] = fit(np, measure(np))
+    finally:
+        apply_tuning(gains)
+    save(gains)
+    return gains["tuning"]
 
 
 if __name__ == "__main__" and write_conf(load()) and "--restart" in sys.argv:
