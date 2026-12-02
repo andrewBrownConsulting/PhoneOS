@@ -66,7 +66,7 @@ class Touch:
 
     def circle(self, cx, cy, r, turns, ms, ccw=False):
         way = -1 if ccw else 1
-        self.down(cx + r, cy)
+        self.down(cx + r, cy, 0.35)
         self.glide(lambda s: (cx + r * math.cos(way * 2 * math.pi * turns * s), cy + r * math.sin(way * 2 * math.pi * turns * s)), ms)
         self.up()
 

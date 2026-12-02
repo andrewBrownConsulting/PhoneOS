@@ -25,9 +25,9 @@ the least code possible. No code comments.
   Camera), listen (amber, Alfred hearing you), loading (green, a fading line spins round the border). navigate (lists and grids):
   a screen has navigation or hold, never both; with navigate there is no hold and no edge taps, slow drags move the
   highlight at once (drag steps, no glide after lifting), a tap anywhere opens it, quick swipes stay gestures. slide: horizontal
-  drags stream slide:<fraction> and slide-end:<fraction>:<speed> ("slow": only slow drags, quick swipes stay swipes). Wheel (universal): a touch that
-  starts by circling (25° of turning within its first 38 units, before it has sent anything) is a wheel; gestures never
-  change kind mid-way (a drag, swipe or navigate that later circles stays what it was); every 30° is a step, more when spinning fast; clockwise
+  drags stream slide:<fraction> and slide-end:<fraction>:<speed> ("slow": only slow drags, quick swipes stay swipes). Wheel: on screens with navigate or
+  wheel, resting the thumb 250 ms arms the wheel (the bezel appears) and circling then turns it; lifting without
+  circling is a tap; a touch that moves before 250 ms is a drag or swipe and never becomes a wheel; every 30° is a step, more when spinning fast; clockwise
   sends drag-down, anticlockwise drag-up (a few per notch at most), or wheel-next:<count> / wheel-prev:<count> if
   the app sets wheel; the count grows with spin speed squared and doubles each second of spinning one way (up to
   250 a notch; a pause or reversal resets it); lifting sends drag-end.
