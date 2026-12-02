@@ -165,6 +165,7 @@ class Buttons:
             self.hide()
         state = ("off", "disabled") if asleep else ("on", "enabled")
         subprocess.Popen(["swaymsg", f"output * power {state[0]}; input type:touch events {state[1]}"])
+        Gio.bus_get_sync(Gio.BusType.SESSION).call("org.phoneos.Camera", "/org/phoneos/Camera", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("sleep", [GLib.Variant("b", asleep)], {})), None, Gio.DBusCallFlags.NO_AUTO_START, -1, None, None)
 
 
 Buttons()

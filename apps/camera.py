@@ -12,7 +12,7 @@ gi.require_version("Gst", "1.0")
 import libcamera as lc
 import numpy as np
 from phoneos import U, App, log, open_app
-from gi.repository import GLib, Gst, Gtk
+from gi.repository import Gio, GLib, Gst, Gtk
 
 BLACK = 16
 PREVIEW = "appsrc name=src is-live=true do-timestamp=true format=time ! glupload ! glcolorconvert ! glshader name=shader ! glvideoflip method=clockwise ! gtk4paintablesink name=sink"
@@ -197,6 +197,12 @@ class Sensor(threading.Thread):
 class Camera(App):
     name = "Camera"
     css = CSS
+
+    def __init__(self):
+        super().__init__()
+        sleep = Gio.SimpleAction(name="sleep", parameter_type=GLib.VariantType("b"))
+        sleep.connect("activate", lambda _, asleep: self.shown(bool(self.win and self.win.is_active()) and not asleep.get_boolean()))
+        self.add_action(sleep)
 
     def build(self):
         self.frames, self.first, self.rec, self.camera, self.camera_was, self.caps = 0, False, None, None, None, None
