@@ -17,6 +17,9 @@ CSS = f"""
 .pad {{ background: #16161e; border: 1px solid #23232e; border-radius: {32 * U}px; margin: {8 * U}px; }}
 .pad.glide {{ border-color: #34344a; }}
 .pad.rec {{ background: #2a1216; border-color: #ef4444; }}
+.pad.listen {{ background: #2a2010; border-color: #f59e0b; }}
+.listen .dot {{ background: #f59e0b; min-width: {16 * U}px; min-height: {16 * U}px; }}
+.listen .ring {{ border-color: transparent; }}
 .hint {{ color: #5a5a70; -gtk-icon-size: {20 * U}px; margin: {12 * U}px {18 * U}px; }}
 .ring {{ border: {U}px solid #23232e; border-radius: 999px; padding: {12 * U}px; margin: {4 * U}px; }}
 .ring .hint {{ color: #8a8aa0; -gtk-icon-size: {22 * U}px; margin: 0; }}

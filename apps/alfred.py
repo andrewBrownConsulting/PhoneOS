@@ -1,19 +1,29 @@
 import json
+import os
+import uuid
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from datetime import date, datetime
 from pathlib import Path
 
+import gi
+
+gi.require_version("Gst", "1.0")
 from phoneos import U, App, log, open_app
-from gi.repository import GLib, Gtk, Pango
+from gi.repository import GLib, Gst, Gtk, Pango
 
 DATA = Path.home() / ".local/share/alfred"
 MODEL = DATA / "models/Qwen3-1.7B-Q4_K_M.gguf"
 CHATS = DATA / "v2"
 SERVER = "http://127.0.0.1:8081"
+EARS = "http://127.0.0.1:8082"
+WHISPER = DATA / "models/ggml-tiny.en.bin"
+CLIP = Path(f"/tmp/alfred-{os.getpid()}.wav")
+RECORD = f"pulsesrc ! audioconvert ! audioresample ! audio/x-raw,rate=16000,channels=1,format=S16LE ! wavenc ! filesink location={CLIP}"
 MODEL_NAME = "Qwen 3 1.7B · on this phone"
 SYSTEM = "You are Alfred, a helpful assistant on Andy's phone. Answer briefly and plainly."
 UNDO_S = 6
@@ -43,25 +53,43 @@ def when(stamp):
     return moment.strftime("%H:%M") if days == 0 else "yesterday" if days == 1 else moment.strftime("%a") if days < 7 else f"{moment.day} {moment:%b}"
 
 
-def healthy():
+def healthy(base, path):
     try:
-        return urllib.request.urlopen(SERVER + "/health", timeout=1).status == 200
+        urllib.request.urlopen(base + path, timeout=1)
+        return True
+    except urllib.error.HTTPError:
+        return True
     except OSError:
         return False
 
 
-def start_server():
-    if healthy():
+def start(base, path, command):
+    if healthy(base, path):
         return True
-    log("starting llama-server")
-    subprocess.Popen(["llama-server", "-m", str(MODEL), "--host", "127.0.0.1", "--port", "8081", "-c", "4096", "-t", "4", "--jinja"],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    log(f"starting {command[0]}")
+    subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     for _ in range(240):
         time.sleep(0.5)
-        if healthy():
-            log("llama-server ready")
+        if healthy(base, path):
+            log(f"{command[0]} ready")
             return True
     return False
+
+
+def start_server():
+    return start(SERVER, "/health", ["llama-server", "-m", str(MODEL), "--host", "127.0.0.1", "--port", "8081", "-c", "4096", "-t", "4", "--jinja"])
+
+
+def start_ears():
+    return start(EARS, "/", ["whisper-server", "-m", str(WHISPER), "--host", "127.0.0.1", "--port", "8082", "-t", "4"])
+
+
+def transcribe(data):
+    boundary = uuid.uuid4().hex
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="clip.wav"\r\nContent-Type: audio/wav\r\n\r\n').encode() + data
+    body += f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="response_format"\r\n\r\ntext\r\n--{boundary}--\r\n'.encode()
+    request = urllib.request.Request(EARS + "/inference", data=body, headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    return urllib.request.urlopen(request, timeout=60).read().decode().strip()
 
 
 class Alfred(App):
@@ -97,7 +125,8 @@ class Alfred(App):
         self.pages.add_named(browse, "list")
         self.pages.add_named(thread, "thread")
         self.load()
-        threading.Thread(target=lambda: GLib.idle_add(self.loaded, start_server()), daemon=True).start()
+        self.recorder, self.listening = None, False
+        threading.Thread(target=lambda: GLib.idle_add(self.loaded, start_server() and start_ears()), daemon=True).start()
         return self.pages
 
     def loaded(self, ok):
@@ -136,7 +165,9 @@ class Alfred(App):
 
     def hints(self):
         if self.pages.get_visible_child_name() == "thread":
-            return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic", hold="media-playback-stop-symbolic" if self.busy else "")
+            if self.listening:
+                return self.hint(label=self.listening, **{"class": "listen", "edges": "0"})
+            return self.hint(tap="input-keyboard-symbolic", down="input-keyboard-symbolic", hold="audio-input-microphone-symbolic")
         chat = self.at is not None and self.chats[self.at]
         tap = "chat-message-new-symbolic" if self.at == 0 else "go-next-symbolic" if chat else ""
         self.hint(navigate="1", tap=tap, left="user-trash-symbolic" if chat else "", right="edit-undo-symbolic" if self.deleted else "")
@@ -147,8 +178,13 @@ class Alfred(App):
                 self.leave()
             elif gesture in ("tap", "down"):
                 self.type()
-            elif gesture == "hold" and self.busy:
-                self.stop = True
+            elif gesture == "hold":
+                self.listen()
+            elif gesture in ("hold-out", "hold-in") and self.recorder:
+                self.listening = "Listening" if gesture == "hold-in" else "Release to cancel"
+                self.hints()
+            elif gesture in ("hold-end", "hold-cancel") and self.recorder:
+                self.heard(gesture == "hold-end")
             return
         if gesture == "back":
             open_app("org.phoneos.Home")
@@ -187,6 +223,54 @@ class Alfred(App):
                           css_classes=["bubble", "mine" if mine else "theirs"])
         self.bubbles.append(label)
         return label
+
+    def listen(self):
+        if self.busy:
+            self.stop = True
+        self.win.set_focus(None)
+        self.keyboard(False)
+        self.recorder = Gst.parse_launch(RECORD)
+        self.recorder.set_state(Gst.State.PLAYING)
+        self.listening = "Listening"
+        log("listening")
+        self.hints()
+
+    def heard(self, keep):
+        recorder, self.recorder = self.recorder, None
+        self.listening = "Transcribing" if keep else "Cancelled"
+        self.hints()
+
+        def finish():
+            recorder.send_event(Gst.Event.new_eos())
+            recorder.get_bus().timed_pop_filtered(5 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+            recorder.set_state(Gst.State.NULL)
+            try:
+                text = transcribe(CLIP.read_bytes()) if keep and start_ears() else ""
+            except OSError as e:
+                log(f"transcribe failed: {e}")
+                text = ""
+            GLib.idle_add(self.transcribed, text, keep)
+
+        threading.Thread(target=finish, daemon=True).start()
+
+    def transcribed(self, text, keep):
+        log(f"heard {text!r}")
+        self.listening = False if text or not keep else "Didn't catch that"
+        self.hints()
+        if self.listening:
+            GLib.timeout_add(1500, self.unlisten)
+        if self.busy and text:
+            GLib.timeout_add(100, self.transcribed, text, keep)
+            return False
+        if text:
+            self.entry.set_text(text)
+            self.send()
+        return False
+
+    def unlisten(self):
+        self.listening = False
+        self.hints()
+        return False
 
     def type(self):
         self.entry.grab_focus()
@@ -295,4 +379,5 @@ class Alfred(App):
             self.keyboard(False)
 
 
+Gst.init(None)
 Alfred().run(sys.argv)
