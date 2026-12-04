@@ -2,6 +2,19 @@
 
 Things we want but have not built, newest first. Each says why it waits.
 
+- **The everyday apps** (Andy, 4 Dec 2026): PhoneOS needs users, and users need a phone with no missing basics.
+  In order: calls and SMS (ModemManager or oFono); messaging (Matrix, bridged to WhatsApp, Signal and Telegram;
+  the EU's Digital Markets Act opens WhatsApp to other clients); a browser (an off-the-shelf engine with a Pad
+  shell, which also covers banks, ride-hailing and shops on the web); maps and navigation (OpenStreetMap);
+  email, calendar and contacts (IMAP, CalDAV, CardDAV); alarms, clock and timers; an authenticator for 2FA codes
+  and wallet passes. Each waits only for building. No Waydroid and no Android compatibility layer, ever: apps
+  that require Google Play Integrity (banking, payments, government) come to open phones through years of
+  pressure on the companies and regulators, never by giving in to Android. Keep a record of which apps lock
+  open phones out, so that pressure is concrete.
+- **Locked out: WhatsApp** (Andy, 4 Dec 2026): Meta licenses no third-party client for personal accounts.
+  Texts uses mautrix-whatsapp, which links as a companion device (against WhatsApp's terms), so a primary phone
+  running WhatsApp must come online about every 14 days. The EU's Digital Markets Act forces interoperability
+  for messaging services only, and not in the UK. We push for UK interoperability by making noise.
 - **Stereo speakers** (Andy, 2 Dec 2026; given up for now): the earpiece (WCD934x RX0, PCM 0, MultiMedia1)
   plays music fine from aplay, but PipeWire prepares the PCM twice and this kernel's q6asm-dai fails the second
   prepare ("Buffer already allocated", DSP error 9), leaving the DSP stream stuck until a reboot. Routing the

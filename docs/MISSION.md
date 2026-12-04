@@ -2,6 +2,39 @@
 
 A Linux-based phone OS where gestures and AI are fully supported input methods.
 
+## Why PhoneOS (Andy, 4 Dec 2026)
+
+The power of a phone isn't in the phone. It is in its connection to other computers: the ability to control
+the world from the palm of your hand. Apple and Google give you that control with a catch: they sell access
+to you, your data and what you are allowed to do on their platforms. PhoneOS takes back control. It exists to
+make your life better, not to sell your screen time to the highest bidder. No half measures.
+
+1. **The phone controls other computers.** Alfred's tools reach beyond the phone: home, servers, car, desktop,
+   through open protocols (Home Assistant, MQTT, SSH, CalDAV, Matrix), never through a vendor's cloud.
+2. **Your data is yours.** Plain files (Markdown, photos in folders), AI on the phone or on hardware you own.
+   Nothing leaves the device without the user seeing it.
+3. **No attention economy.** No ads, no engagement metrics, no infinite feeds. Success is time saved and
+   things done, not screen time.
+4. **No gatekeeper.** Anyone can write an app and its tools.json; nobody approves it or takes a cut.
+
+## Messaging: route around the moat (Andy, 4 Dec 2026)
+
+WhatsApp's moat is its network, not its app: nobody has beaten it by building a better messenger, and EU
+interoperability (live since November 2025) has not moved users on its own. Moats like this fall to whoever
+owns the inbox and the platform default (iMessage, RCS). So:
+
+1. **Leaving costs nothing.** Every WhatsApp, Signal and SMS chat lives in Texts: groups, media, voice notes,
+   later calls. Bridges today, official interoperability wherever the law allows.
+2. **Better than WhatsApp's own app.** Alfred across all your messages, on the device ("what did the family
+   decide about Sunday?", "summarise what I missed"), one-thumb Pad control, no ads, one inbox for every network.
+3. **The phone is the distribution.** People get Texts because they use PhoneOS, as iMessage came with the iPhone.
+4. **Our own network as the destination.** PhoneOS-to-PhoneOS chats run over Matrix, open and owned by no one;
+   WhatsApp becomes one bridge among several. The moat drains instead of being breached.
+5. **Pressure.** UK interoperability on the EU's terms plus group chats, with every lockout recorded as evidence.
+
+Texts plus Alfred is the headline feature of PhoneOS: your messages, every network, one thumb, an assistant
+that is actually yours.
+
 ## Priorities (Andy, 1 Dec 2026)
 
 1. **Time to market.** Ship working features fast. Use known-good, off-the-shelf software for everything
