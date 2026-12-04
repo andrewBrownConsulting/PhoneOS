@@ -1,5 +1,6 @@
 import difflib
 import json
+import os
 import re
 import sys
 import threading
@@ -11,13 +12,14 @@ import uuid
 from datetime import date, datetime
 from pathlib import Path
 
-from phoneos import U, App, log, open_app
-from gi.repository import Gdk, GLib, Gtk, Pango
+from phoneos import U, App, call_tool, log, open_app
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 CONFIG = Path.home() / ".config/phoneos/matrix.json"
 CACHE = Path.home() / ".cache/phoneos/texts"
 HIDDEN = CACHE / "hidden.json"
 BAR = Path.home() / ".cache/phoneos/bar/Texts"
+PICTURES = Path.home() / "Pictures"
 BRIDGE = "http://127.0.0.1:29318/_matrix/provision"
 FILTER = urllib.parse.quote(json.dumps({"presence": {"not_types": ["*"]}}))
 BOTS = ("@conduit", "@whatsappbot")
@@ -50,6 +52,7 @@ list > row.highlight {{ background: #1c1c28; }}
 .notsent {{ color: #f87171; font-size: {12 * U}px; margin: 0 {24 * U}px {4 * U}px; }}
 .who {{ color: #b4b4c4; font-size: {12 * U}px; margin: {8 * U}px {36 * U}px 0; }}
 .divider {{ color: #7a7a8c; font-size: {12 * U}px; margin: {12 * U}px 0 {4 * U}px; }}
+.thumb {{ border-radius: {8 * U}px; background: #1c1c26; margin-right: {12 * U}px; }}
 .photo {{ border-radius: {16 * U}px; margin: {4 * U}px {24 * U}px; background: #1c1c26; }}
 entry {{ background: #1c1c26; color: #ffffff; border: {U}px solid #2a2a38; border-radius: 999px; min-height: {48 * U}px; padding: 0 {16 * U}px; margin: {8 * U}px {24 * U}px {12 * U}px; font-size: {16 * U}px; caret-color: #3b82f6; }}
 .code {{ background: #1c1c26; border-radius: {16 * U}px; padding: {16 * U}px; margin: {16 * U}px {24 * U}px {8 * U}px; font-size: {28 * U}px; font-weight: 700; letter-spacing: 0.1em; font-feature-settings: "tnum"; }}
@@ -75,9 +78,10 @@ def q(text):
     return urllib.parse.quote(text, safe="")
 
 
-def api(method, path, body=None, raw=False, timeout=60):
+def api(method, path, body=None, raw=False, timeout=60, kind="application/json"):
     url = f"{BRIDGE}{path}{'&' if '?' in path else '?'}user_id={q(ME)}" if path.startswith("/v3") else CONF["homeserver"] + path
-    request = urllib.request.Request(url, None if body is None else json.dumps(body).encode(), {"Authorization": f"Bearer {CONF['access_token']}", "Content-Type": "application/json"}, method=method)
+    data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
+    request = urllib.request.Request(url, data, {"Authorization": f"Bearer {CONF['access_token']}", "Content-Type": kind}, method=method)
     try:
         data = urllib.request.urlopen(request, timeout=timeout).read()
     except urllib.error.HTTPError as e:
@@ -120,6 +124,10 @@ def summary(event):
     return content.get("body", "") if content.get("msgtype") in ("m.text", "m.notice", "m.emote") else KINDS.get(content.get("msgtype"), "Message")
 
 
+def pictures():
+    return sorted((p for p in PICTURES.glob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png")), key=lambda p: p.stat().st_mtime, reverse=True)
+
+
 def dial(text):
     return re.fullmatch(r"\+?[\d\s()-]{6,}", text.strip()) and "+" + re.sub(r"\D", "", text)
 
@@ -142,7 +150,7 @@ class Texts(App):
         except (OSError, ValueError):
             self.hidden = {}
         self.rooms, self.room, self.drawn, self.ready, self.offline, self.bridge = {}, None, None, False, False, None
-        self.items, self.at, self.lists, self.scrolls = {"list": [], "new": []}, {"list": None, "new": None}, {}, {}
+        self.items, self.at, self.lists, self.scrolls = {"list": [], "new": [], "send": [], "photos": []}, {"list": None, "new": None, "send": None, "photos": None}, {}, {}
         self.hid, self.undo_timer, self.contacts, self.linking, self.barred, self.queued, self.problem = None, 0, [], None, None, [], ""
         self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=150)
         self.side = label("", "side", hexpand=True, xalign=1)
@@ -167,6 +175,8 @@ class Texts(App):
         self.entry = Gtk.Entry(placeholder_text="Message")
         self.entry.connect("activate", lambda _: self.typed())
         self.pages.add_named(self.column(self.title, self.sub, self.messages, self.entry), "thread")
+        self.pages.add_named(self.page("send", label("Send a photo", "heading"), None), "send")
+        self.pages.add_named(self.page("photos", label("Photos", "heading"), None), "photos")
 
         self.number = Gtk.Entry(placeholder_text="Phone number, +44…", input_purpose=Gtk.InputPurpose.PHONE)
         self.number.connect("activate", lambda _: self.link(self.number.get_text()))
@@ -344,7 +354,15 @@ class Texts(App):
             box = self.column(label(item[0], "name"))
             if item[1]:
                 box.append(label(item[1], "preview"))
-            return box
+            if len(item) < 4:
+                return box
+            picture = Gtk.Image(pixel_size=int(64 * U), css_classes=["thumb"])
+            self.thumb(picture, item[3])
+            line = Gtk.Box()
+            line.append(picture)
+            box.set_valign(Gtk.Align.CENTER)
+            line.append(box)
+            return line
         if item == "new":
             return label("+ New message", "name")
         if item == "account":
@@ -379,7 +397,7 @@ class Texts(App):
 
     def choose(self, page, at):
         item = self.items[page][at]
-        if page == "new":
+        if page in ("new", "send", "photos"):
             return item[2]()
         if item == "new":
             self.show("new")
@@ -454,7 +472,7 @@ class Texts(App):
         while child := self.bubbles.get_first_child():
             self.bubbles.remove(child)
         group, before, sender = sum(map(human, room["members"])) > 1, 0, None
-        for event in room["events"] + [{"sender": ME, "origin_server_ts": time.time() * 1000, "content": {"msgtype": "m.text", "body": p["body"]}, "pending": p} for p in room["pending"]]:
+        for event in room["events"] + [{"sender": ME, "origin_server_ts": time.time() * 1000, "content": p["content"], "pending": p} for p in room["pending"]]:
             ts = event["origin_server_ts"]
             if ts - before > GAP_MS:
                 self.bubbles.append(Gtk.Label(label=when(ts, True), css_classes=["divider"]))
@@ -472,6 +490,9 @@ class Texts(App):
             info = content.get("info", {})
             picture = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, halign=side, css_classes=["photo"], overflow=Gtk.Overflow.HIDDEN)
             picture.set_size_request(int(200 * U), int(200 * U * info.get("h", 3) / max(info.get("w", 4), 1)))
+            click = Gtk.GestureClick()
+            click.connect("released", lambda *_: self.view(event))
+            picture.add_controller(click)
             self.bubbles.append(picture)
             return self.image(picture, content["url"][6:])
         text = summary(event)
@@ -485,12 +506,77 @@ class Texts(App):
         path = CACHE / (media.replace("/", "_") + ".img")
         if path.exists():
             try:
-                return picture.set_paintable(Gdk.Texture.new_from_filename(str(path)))
+                texture = Gdk.Texture.new_from_filename(str(path))
+                return picture.set_paintable(texture) if isinstance(picture, Gtk.Picture) else picture.set_from_paintable(texture)
             except GLib.Error as e:
                 log(f"image unreadable {e}")
                 return path.unlink(missing_ok=True)
         background(lambda: path.write_bytes(api("GET", f"/_matrix/client/v1/media/thumbnail/{media}?width=480&height=480&method=scale", raw=True)),
                    lambda r: log(f"image failed {r}") if isinstance(r, Exception) else self.image(picture, media))
+
+    def thumb(self, picture, source):
+        if isinstance(source, str):
+            return self.image(picture, source)
+        background(lambda: GdkPixbuf.Pixbuf.new_from_file_at_scale(str(source), 192, 192, True).apply_embedded_orientation(),
+                   lambda pixbuf: isinstance(pixbuf, GdkPixbuf.Pixbuf) and picture.set_from_paintable(Gdk.MemoryTexture.new(pixbuf.get_width(), pixbuf.get_height(), Gdk.MemoryFormat.R8G8B8A8 if pixbuf.get_has_alpha() else Gdk.MemoryFormat.R8G8B8, pixbuf.read_pixel_bytes(), pixbuf.get_rowstride())))
+
+    def photos(self, room):
+        return [e for e in reversed(room["events"]) if e["content"].get("msgtype") == "m.image" and e["content"].get("url", "").startswith("mxc://")]
+
+    def view(self, event, call_id=None):
+        content, ts = event["content"], event["origin_server_ts"] / 1000
+        path = PICTURES / f"Texts {datetime.fromtimestamp(ts):%Y-%m-%d %H.%M.%S}{'.png' if content.get('info', {}).get('mimetype') == 'image/png' else '.jpg'}"
+
+        def fetch():
+            if not path.exists():
+                PICTURES.mkdir(exist_ok=True)
+                tmp = path.with_name(f".{path.name}.part")
+                tmp.write_bytes(api("GET", f"/_matrix/client/v1/media/download/{content['url'][6:]}", raw=True, timeout=120))
+                os.utime(tmp, (ts, ts))
+                tmp.replace(path)
+
+        def done(result):
+            log(f"photo {'failed ' + str(result) if isinstance(result, Exception) else 'saved ' + path.name}")
+            if isinstance(result, Exception):
+                self.problem = "Couldn't load the photo"
+                self.hints()
+            else:
+                self.gallery(path)
+            if call_id:
+                self.answer(call_id, "I couldn't load the photo" if isinstance(result, Exception) else "Here's the photo; it's saved in Gallery")
+
+        self.problem = "Loading photo"
+        self.hints()
+        background(fetch, done)
+
+    def gallery(self, path, tries=10):
+        self.problem = ""
+        self.hints()
+        try:
+            call_tool("Gallery", "open_file", path=str(path), back="org.phoneos.Texts")
+            open_app("org.phoneos.Gallery")
+        except GLib.Error:
+            open_app("org.phoneos.Gallery")
+            if tries:
+                GLib.timeout_add(1000, self.gallery, path, tries - 1)
+        return False
+
+    def fill_send(self):
+        self.fill("send", [(f"{datetime.fromtimestamp(p.stat().st_mtime):%-d %b %H:%M}", "", lambda p=p: self.send_photo(self.room, p), p) for p in pictures()[:20]] or [("No pictures yet", "", lambda: None)])
+        if self.items["send"]:
+            self.highlight("send", 0)
+
+    def fill_photos(self):
+        self.fill("photos", [("+ Send a photo", "", lambda: self.show("send") or self.fill_send())] + [(when(e["origin_server_ts"], True), "You" if e["sender"] == ME else self.room["members"].get(e["sender"], ""), lambda e=e: self.view(e), e["content"]["url"][6:]) for e in self.photos(self.room)])
+        if self.items["photos"]:
+            self.highlight("photos", 0)
+
+    def send_photo(self, room, path, held=False):
+        found = GdkPixbuf.Pixbuf.get_file_info(str(path))
+        kind, w, h = (found[0].get_mime_types()[0], found[1], found[2]) if found and found[0] else ("image/jpeg", 0, 0)
+        content = {"msgtype": "m.image", "body": path.name, "info": {"mimetype": kind, "size": path.stat().st_size, "w": w, "h": h}}
+        self.send(room, path.name, held, content, path)
+        self.show("thread")
 
     def seen(self, room):
         if room["events"] and room["read"] != room["events"][-1]["event_id"]:
@@ -504,8 +590,8 @@ class Texts(App):
             self.entry.set_text("")
             self.send(self.room, text)
 
-    def send(self, room, text, held=False):
-        item = {"txn": uuid.uuid4().hex, "body": text, "state": "held"}
+    def send(self, room, text, held=False, content=None, file=None):
+        item = {"txn": uuid.uuid4().hex, "body": text, "state": "held", "content": content or {"msgtype": "m.text", "body": text}, "file": file}
         room["pending"].append(item)
         room["v"] += 1
         item["left"] = HOLD_S
@@ -538,7 +624,14 @@ class Texts(App):
             room["v"] += 1
             self.refresh()
 
-        background(lambda: api("PUT", f"/_matrix/client/v3/rooms/{q(room['id'])}/send/m.room.message/{item['txn']}", {"msgtype": "m.text", "body": item["body"]}), done)
+        def work():
+            content = item["content"]
+            if item["file"]:
+                uri = api("POST", f"/_matrix/media/v3/upload?filename={q(item['file'].name)}", item["file"].read_bytes(), timeout=300, kind=content["info"]["mimetype"])["content_uri"]
+                content = {**content, "url": uri}
+            return api("PUT", f"/_matrix/client/v3/rooms/{q(room['id'])}/send/m.room.message/{item['txn']}", content)
+
+        background(work, done)
         room["v"] += 1
         self.refresh()
         return 0
@@ -646,9 +739,9 @@ class Texts(App):
         if page == "thread":
             held, failed = self.held(), self.failed()
             sending = any(p["state"] == "sending" for p in self.room["pending"])
-            return self.hint(tap="view-refresh-symbolic" if failed else "input-keyboard-symbolic", down="input-keyboard-symbolic", wheel="1",
+            return self.hint(tap="view-refresh-symbolic" if failed else "input-keyboard-symbolic", down="image-x-generic-symbolic", wheel="1",
                              left="go-previous-symbolic" if self.neighbour(-1) else "", right="edit-undo-symbolic" if held else "go-next-symbolic" if self.neighbour(1) else "",
-                             label="Sending" if held else "Not sent" if failed else self.alarm(), **{"class": "loading" if sending or held else ""})
+                             label="Sending" if held else "Not sent" if failed else self.problem or self.alarm(), **{"class": "loading" if sending or held or self.problem == "Loading photo" else ""})
         if page == "link":
             attempt = self.linking or {}
             waiting = attempt and not attempt["error"]
@@ -660,6 +753,8 @@ class Texts(App):
         item = self.items[page][self.at[page]] if self.at[page] is not None and self.at[page] < len(self.items[page]) else None
         if page == "new":
             return self.hint(navigate="1", tap="mail-send-symbolic" if item else "input-keyboard-symbolic", down="input-keyboard-symbolic", label=self.problem)
+        if page in ("send", "photos"):
+            return self.hint(navigate="1", tap="mail-send-symbolic" if page == "send" or self.at[page] == 0 else "zoom-in-symbolic", label=self.problem, **{"class": "loading" if self.problem == "Loading photo" else ""})
         room = isinstance(item, dict)
         tap = "chat-message-new-symbolic" if item == "new" else "go-next-symbolic" if room else "phone-symbolic" if item else ""
         self.hint(navigate="1", tap=tap, left="user-trash-symbolic" if room else "", right="edit-undo-symbolic" if self.hid else "", label=self.alarm(), **{"class": "" if self.ready or not CONF else "loading"})
@@ -675,8 +770,11 @@ class Texts(App):
                     self.highlight("list", self.items["list"].index(room))
             elif gesture == "tap" and self.failed():
                 self.post(self.room, self.failed())
-            elif gesture in ("tap", "down"):
+            elif gesture == "tap":
                 self.type(self.entry)
+            elif gesture == "down":
+                self.show("photos")
+                self.fill_photos()
             elif gesture == "right" and self.held():
                 self.cancel(self.room, self.held())
             elif gesture in ("left", "right") and (room := self.neighbour(-1 if gesture == "left" else 1)):
@@ -701,7 +799,7 @@ class Texts(App):
             elif gesture == "hold":
                 self.unlink()
         elif gesture == "back":
-            self.show("list") if page == "new" else open_app("org.phoneos.Home")
+            self.show("thread") if page in ("send", "photos") else self.show("list") if page == "new" else open_app("org.phoneos.Home")
         elif gesture in ("drag-up", "drag-down") and self.items[page]:
             at, step = self.at[page], -1 if gesture == "drag-up" else 1
             self.highlight(page, 0 if at is None else min(max(at + step, 0), len(self.items[page]) - 1))
@@ -778,6 +876,23 @@ class Texts(App):
         if len(found) == 1:
             return self.reach(call_id, found[0]["id"], found[0]["name"], text)
         self.answer(call_id, "Did you mean " + " or ".join(c["name"] for c in found) + "?" if found else f"I couldn't find a conversation with {contact}")
+
+    def tool_send_photo(self, call_id, contact=""):
+        found = pictures()
+        if not found:
+            return "There are no pictures to send"
+        room, problem = (self.room, None) if self.room and not contact else self.pick(contact, True)
+        if problem:
+            return problem
+        self.open(room)
+        self.send_photo(room, found[0], True)
+        return f"Sending your latest picture to {self.named(room)}"
+
+    def tool_show_photo(self, call_id, contact=""):
+        room, problem = self.pick(contact) if contact else (self.room, None) if self.room else self.pick("")
+        if problem:
+            return problem
+        self.open(room, then=lambda: self.view(self.photos(room)[0], call_id) if self.photos(room) else self.answer(call_id, f"There are no photos in the chat with {self.named(room)}"))
 
     def tool_cancel_text(self, call_id):
         held = [(r, p) for r in self.rooms.values() for p in r["pending"] if p["state"] == "held"]

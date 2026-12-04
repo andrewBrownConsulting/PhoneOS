@@ -2,6 +2,7 @@
 set -e
 J=/home/user/.config/phoneos/matrix.json
 B=/etc/mautrix-whatsapp
+grep -q respawn_max /etc/conf.d/conduit || printf 'respawn_max=0\nrespawn_delay=10\n' >>/etc/conf.d/conduit
 [ -s $J ] && exit 0
 rand() { tr -dc A-Za-z0-9 </dev/urandom | head -c 64; }
 grep -q phone.local /etc/conduit/conduit.toml || cat >/etc/conduit/conduit.toml <<EOF
