@@ -61,5 +61,7 @@ the least code possible. No code comments.
   Keyboard v2 iOS-style row, Notes, Music, Gallery, Alfred summon, Volume, Lyrics).
 - Gesture grammar: docs/GESTURES-V1.md (the universal Pad mapping section is current; app details are V1).
 - Usability review and the undo / error / Pad-hint models: docs/USABILITY-REVIEW-V1.md.
+- VM: scripts/vm.sh runs the OS in QEMU on the Mac, watched live in the browser (docs/TESTING.md); performance
+  is only measured on the phone.
 - Deploy: scripts/deploy.sh copies and restarts our programs in place (phoneos-v2-reload: Sway keeps running,
   open apps come back on their workspaces); scripts/deploy.sh full restarts the whole session.

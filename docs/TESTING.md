@@ -97,3 +97,15 @@ out/perf-<timestamp>.json.
   times a cold start (`swaymsg "workspace <app>; exec ..."`, only if the app is not running) and a warm
   focus (`swaymsg [app_id=...] focus`) to the app's next `shown` log line. It opens apps and leaves them
   running; it never kills anything.
+
+## Virtual machine
+
+`scripts/vm.sh` runs postmarketOS aarch64 in QEMU on the Mac (V1's virtual phone base image, `~/LocalStorage/PhoneOS/out/vphone/base`), with V2 deployed into it by the normal deploy. Use it for app, gesture and Alfred-tool work; performance is measured on the phone only (perf refuses a vm), and it has no modem, camera, Bluetooth, real audio or sensors.
+
+    scripts/vm.sh create dev && scripts/vm.sh start dev
+    scripts/vm.sh run dev scripts/deploy.sh full     # once per new vm (installs the packages), then plain deploy
+    scripts/vm.sh view                               # watch every running vm live at http://127.0.0.1:8799/
+    scripts/vm.sh run dev scripts/phone.sh pad tap   # any phone script, pointed at the vm
+    scripts/vm.sh stop dev | destroy dev | list
+
+Alfred works as on the phone: the base has the models, and `start` copies Alfred's voices from the phone once (cached in out/vm/alfred). Instances live in out/vm/<name> (a copy-on-write overlay; SSH from port 2301 up). The display is software rendered.
