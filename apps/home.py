@@ -8,7 +8,7 @@ from phoneos import U, App, open_app, sway
 from gi.repository import GLib, Gtk
 
 COLUMNS = 4
-APPS = [("Camera", "camera-photo-symbolic", "#64748b", "#334155"), ("Gallery", "image-x-generic-symbolic", "#ec4899", "#be185d"), ("Notes", "document-edit-symbolic", "#f59e0b", "#b45309"), ("Wifi", "network-wireless-symbolic", "#3b82f6", "#1d4ed8"), ("Headphones", "audio-headphones-symbolic", "#a855f7", "#7e22ce"), ("Music", "audio-x-generic-symbolic", "#f43f5e", "#be123c"), ("Podcasts", "audio-input-microphone-symbolic", "#14b8a6", "#0f766e"), ("Alfred", "avatar-default-symbolic", "#eab308", "#a16207"), ("Settings", "emblem-system-symbolic", "#71717a", "#3f3f46")]
+APPS = [("Camera", "camera-photo-symbolic", "#64748b", "#334155"), ("Gallery", "image-x-generic-symbolic", "#ec4899", "#be185d"), ("Notes", "document-edit-symbolic", "#f59e0b", "#b45309"), ("Wifi", "network-wireless-symbolic", "#3b82f6", "#1d4ed8"), ("Headphones", "audio-headphones-symbolic", "#a855f7", "#7e22ce"), ("Music", "audio-x-generic-symbolic", "#f43f5e", "#be123c"), ("Podcasts", "audio-input-microphone-symbolic", "#14b8a6", "#0f766e"), ("Alfred", "avatar-default-symbolic", "#eab308", "#a16207"), ("Settings", "emblem-system-symbolic", "#71717a", "#3f3f46"), ("Texts", "chat-message-new-symbolic", "#22c55e", "#15803d")]
 MOVES = {"drag-left": (0, -1), "drag-right": (0, 1), "drag-up": (-1, 0), "drag-down": (1, 0)}
 CSS = f"""
 .clock {{ font-size: {64 * U}px; font-weight: 300; margin-top: {28 * U}px; }}

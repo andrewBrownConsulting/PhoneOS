@@ -48,5 +48,6 @@
  {"text": "tell me a joke", "tool": null},
  {"text": "how many grams are in an ounce?", "tool": null},
  {"text": "who wrote Pride and Prejudice?", "tool": null},
- {"text": "thank you", "tool": null}
+ {"text": "thank you", "tool": null},
+ {"text": "Text Family saying review two", "tool": "send_text", "args": {"contact": "family"}, "dry": true}
 ]

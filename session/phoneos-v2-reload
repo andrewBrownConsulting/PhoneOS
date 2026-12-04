@@ -4,7 +4,7 @@ export SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -1)
 [ -S "$SWAYSOCK" ] || exit 1
 apps=/usr/local/share/phoneos-v2
 layer="env LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so.0 python3"
-running=$(pgrep -af "python3 $apps/" | sed -n 's|.*/\([a-z]*\)\.py$|\1|p' | grep -vxE 'statusbar|pad|buttons' | sort -u)
+running=$( { pgrep -af "python3 $apps/" | sed -n 's|.*/\([a-z]*\)\.py$|\1|p'; echo texts; } | grep -vxE 'statusbar|pad|buttons' | sort -u)
 focused=$(swaymsg -r -t get_tree | python3 -c '
 import json, sys
 def find(n):

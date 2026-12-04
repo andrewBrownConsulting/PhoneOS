@@ -108,4 +108,8 @@ out/perf-<timestamp>.json.
     scripts/vm.sh run dev scripts/phone.sh pad tap   # any phone script, pointed at the vm
     scripts/vm.sh stop dev | destroy dev | list
 
+Texts runs against the vm's own conduit: `scripts/vm.sh run dev scripts/phone.sh texts-fixture` makes a DM from Sam and a
+Family group (with Mum, back-dated messages and a photo; a second run does nothing), and
+`... texts-fixture say sam|mum TEXT [family]` posts a message as them (Sam to the DM, or to Family with `family`; Mum to Family).
+
 Alfred works as on the phone: the base has the models, and `start` copies Alfred's voices from the phone once (cached in out/vm/alfred). Instances live in out/vm/<name> (a copy-on-write overlay; SSH from port 2301 up). The display is software rendered.

@@ -22,6 +22,11 @@ test | open | tool | mark | log | wait-log | state)
 swipes)
 	"$SSH" "cat >/tmp/swipes_phone.py && echo $PASSWORD | sudo -S -p '' python3 -I -u /tmp/swipes_phone.py ${2:-60}" <"$HERE/swipes_phone.py"
 	;;
+texts-fixture)
+	shift
+	args=$(for a; do printf "'%s' " "$(printf %s "$a" | sed "s/'/'\\\\''/g")"; done)
+	"$SSH" "cat >/tmp/texts_fixture.py && echo $PASSWORD | sudo -S -p '' python3 -I /tmp/texts_fixture.py $args" <"$HERE/texts_fixture.py"
+	;;
 alfred-eval)
 	shift
 	exec python3 "$HERE/alfred_eval.py" "$@"

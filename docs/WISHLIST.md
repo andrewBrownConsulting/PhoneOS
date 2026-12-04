@@ -15,6 +15,11 @@ Things we want but have not built, newest first. Each says why it waits.
   Texts uses mautrix-whatsapp, which links as a companion device (against WhatsApp's terms), so a primary phone
   running WhatsApp must come online about every 14 days. The EU's Digital Markets Act forces interoperability
   for messaging services only, and not in the UK. We push for UK interoperability by making noise.
+- **Texts** (4 Dec 2026, left out of v1 to ship sooner): linking by QR code (pairing code only today; needs qrencode);
+  dictation into the composer on a Pad hold (Alfred's whisper path); marking a conversation unread; notification
+  banners (mako with Gio.Notification); playing voice notes and videos (shown as chips today); older history when
+  scrolling to the top of a thread (the newest 50 load); SMS through ModemManager as a second source in the same list.
+
 - **Stereo speakers** (Andy, 2 Dec 2026; given up for now): the earpiece (WCD934x RX0, PCM 0, MultiMedia1)
   plays music fine from aplay, but PipeWire prepares the PCM twice and this kernel's q6asm-dai fails the second
   prepare ("Buffer already allocated", DSP error 9), leaving the DSP stream stuck until a reboot. Routing the

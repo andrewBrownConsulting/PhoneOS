@@ -14,6 +14,8 @@ the least code possible. No code comments.
   (apps; podcasts fetches RSS feeds directly, finds shows through the iTunes search API, streams with playbin + scaletempo; sections come from podcast:chapters or the timestamps in the episode notes, swipes left/right skip between them (else back 15 s / forward 30 s), a swipe down lists them with speed and sleep, chapters titled as ads are skipped), settings.py (Train my voice; Sound: a 5-band EQ per output), sound.py (the EQ: PipeWire filter-chain
   smart filters in front of the speaker, wired and Bluetooth sinks, written to ~/.config/pipewire from
   ~/.config/phoneos/eq.json, changed live with pw-cli; the speaker also has a fixed measured correction),
+  texts.py (messages: a urllib Matrix client of the local conduit, with mautrix-whatsapp linked by pairing code; set up
+  by session/texts-setup; starts with the session, unread count or "!" in the status bar through ~/.cache/phoneos/bar/Texts),
   phoneos.py (shared: units, style, Sway helpers, the App base). Keyboard: squeekboard (off the shelf,
   input-method-v2), themed by session/keyboard.css and scaled to the Pad's third
   minus the Pad's keyboard bar (a bottom-layer band arranged on top of it; swipe down on it hides the
