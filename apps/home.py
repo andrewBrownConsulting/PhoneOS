@@ -8,13 +8,13 @@ from phoneos import U, App, open_app, sway
 from gi.repository import GLib, Gtk
 
 COLUMNS = 4
-APPS = [("Camera", "camera-photo-symbolic", "#64748b", "#334155"), ("Gallery", "image-x-generic-symbolic", "#ec4899", "#be185d"), ("Notes", "document-edit-symbolic", "#f59e0b", "#b45309"), ("Wifi", "network-wireless-symbolic", "#3b82f6", "#1d4ed8"), ("Headphones", "audio-headphones-symbolic", "#a855f7", "#7e22ce"), ("Music", "audio-x-generic-symbolic", "#f43f5e", "#be123c"), ("Podcasts", "audio-input-microphone-symbolic", "#14b8a6", "#0f766e"), ("Alfred", "avatar-default-symbolic", "#eab308", "#a16207"), ("Settings", "emblem-system-symbolic", "#71717a", "#3f3f46"), ("Texts", "chat-message-new-symbolic", "#22c55e", "#15803d")]
+APPS = [("Camera", "camera-photo-symbolic", "#64748b", "#334155"), ("Gallery", "image-x-generic-symbolic", "#ec4899", "#be185d"), ("Texts", "chat-message-new-symbolic", "#22c55e", "#15803d"), ("Mail", "mail-unread-symbolic", "#2563eb", "#1e3a8a"), ("Notes", "document-edit-symbolic", "#f59e0b", "#b45309"), ("Agenda", "x-office-calendar-symbolic", "#d946ef", "#a21caf"), ("Clock", "alarm-symbolic", "#f97316", "#c2410c"), ("Contacts", "x-office-address-book-symbolic", "#6366f1", "#4338ca"), ("Music", "audio-x-generic-symbolic", "#f43f5e", "#be123c"), ("Podcasts", "audio-input-microphone-symbolic", "#14b8a6", "#0f766e"), ("Videos", "video-x-generic-symbolic", "#ef4444", "#b91c1c"), ("Maps", "mark-location-symbolic", "#84cc16", "#4d7c0f"), ("Files", "folder-symbolic", "#06b6d4", "#0e7490"), ("Authenticator", "dialog-password-symbolic", "#8b5cf6", "#6d28d9"), ("Wifi", "network-wireless-symbolic", "#3b82f6", "#1d4ed8"), ("Headphones", "audio-headphones-symbolic", "#a855f7", "#7e22ce"), ("UsbStick", "drive-removable-media-symbolic", "#0ea5e9", "#0369a1"), ("Alfred", "avatar-default-symbolic", "#eab308", "#a16207"), ("Settings", "emblem-system-symbolic", "#71717a", "#3f3f46")]
 MOVES = {"drag-left": (0, -1), "drag-right": (0, 1), "drag-up": (-1, 0), "drag-down": (1, 0)}
 CSS = f"""
-.clock {{ font-size: {64 * U}px; font-weight: 300; margin-top: {28 * U}px; }}
+.clock {{ font-size: {56 * U}px; font-weight: 300; margin-top: {8 * U}px; }}
 .date {{ color: #9a9aa8; font-size: {20 * U}px; }}
-.grid {{ margin: {40 * U}px {24 * U}px 0; }}
-.app {{ padding: {6 * U}px 0; border-radius: {16 * U}px; border: {U}px solid transparent; }}
+.grid {{ margin: {24 * U}px {24 * U}px 0; }}
+.app {{ padding: {4 * U}px 0; border-radius: {16 * U}px; border: {U}px solid transparent; }}
 .app.highlight {{ background: #2a2a38; border-color: #3b82f6; }}
 .tile {{ min-width: {48 * U}px; min-height: {48 * U}px; border-radius: {12 * U}px; -gtk-icon-size: {24 * U}px; color: #ffffff; }}
 .name {{ color: #b4b4c4; font-size: {12 * U}px; margin-top: {6 * U}px; }}
@@ -33,7 +33,7 @@ class Home(App):
         for i, (name, icon, _, _) in enumerate(APPS):
             cell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["app"])
             cell.append(Gtk.Image(icon_name=icon, halign=Gtk.Align.CENTER, css_classes=["tile", name]))
-            cell.append(Gtk.Label(label={"Wifi": "Wi-Fi"}.get(name, name), css_classes=["name"]))
+            cell.append(Gtk.Label(label={"Wifi": "Wi-Fi", "UsbStick": "USB Stick", "Agenda": "Calendar"}.get(name, name), css_classes=["name"]))
             click = Gtk.GestureClick()
             click.connect("released", lambda *_, n=name: self.launch(n))
             cell.add_controller(click)
@@ -59,7 +59,9 @@ class Home(App):
         open_app(f"org.phoneos.{name}")
 
     def tool_open_app(self, call_id, name):
-        hit = next((a[0] for a in APPS if a[0].casefold() == name.replace("-", "").replace(" ", "").casefold()), None)
+        want = name.split("(")[0].replace("-", "").replace(" ", "").casefold()
+        want = {"calendar": "agenda"}.get(want, want)
+        hit = next((a[0] for a in APPS if a[0].casefold() == want), None)
         if not hit:
             return f"There's no {name} app"
         self.launch(hit)

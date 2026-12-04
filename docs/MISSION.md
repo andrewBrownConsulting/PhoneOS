@@ -65,7 +65,9 @@ change size; switching apps only changes the middle. The Pad sends gestures to t
 ## The Pad (universal mapping, from V1)
 
 The Pad is always exactly the bottom third of the screen. Never change its size, for any app or any reason
-(Andy, 1 Dec 2026). Apps fit their content into the space above it.
+(Andy, 1 Dec 2026). Apps fit their content into the space above it. The one exception: Videos full screen hides the
+bar and the Pad while you watch (Andy, 4 Dec 2026). One exception (Andy, 4 Dec 2026): Videos full
+screen hides the bar and the Pad; a touch on the video shows the time, a swipe or the power key leaves it.
 
 
 Quick swipe up = back, a swipe up that starts on the Pad's bottom edge = home (Andy, 1 Dec 2026),

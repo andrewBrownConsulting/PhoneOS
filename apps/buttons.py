@@ -76,6 +76,8 @@ class Buttons:
                 GLib.source_remove(self.ramp)
                 self.ramp = 0
             return
+        if self.asleep:
+            self.asleep = not self.lit()
         if direction > 0 and self.powered and time.monotonic() - self.power_at < COMBO_S and not self.summoning:
             self.held[direction] = time.monotonic()
             return self.screenshot()
@@ -131,6 +133,7 @@ class Buttons:
     def power(self, what):
         if what == "down":
             self.power_at, self.summoning, self.powered = time.monotonic(), False, True
+            self.action("Videos", "pad", GLib.Variant("s", "windowed"))
             if time.monotonic() - self.held.get(1, 0) < COMBO_S:
                 self.set(self.before)
                 return self.screenshot()
@@ -175,7 +178,7 @@ class Buttons:
     def summon(self):
         self.summon_timer, self.summoning = 0, True
         log("power hold: summon Alfred")
-        if self.asleep:
+        if not self.lit():
             self.sleep(False)
         self.alfred("start")
         return False
@@ -200,8 +203,12 @@ class Buttons:
             log("power double: play or pause")
             self.action("Music", "play-pause")
         else:
-            self.sleep(not self.asleep)
+            self.sleep(self.lit())
         return False
+
+    def lit(self):
+        out = subprocess.run(["swaymsg", "-t", "get_outputs"], capture_output=True, text=True).stdout
+        return any(o.get("power") for o in json.loads(out)) if out else not self.asleep
 
     def sleep(self, asleep):
         self.asleep = asleep

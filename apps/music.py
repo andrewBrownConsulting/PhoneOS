@@ -2,7 +2,6 @@ import json
 import random
 import re
 import sys
-import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -12,8 +11,9 @@ import gi
 
 gi.require_version("Gst", "1.0")
 gi.require_version("GdkPixbuf", "2.0")
-from phoneos import U, App, log, open_app
-from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gst, Gtk, Pango
+gi.require_version("GstPbutils", "1.0")
+from phoneos import U, App, background, clock, label, log, open_app, pause_others
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gst, GstPbutils, Gtk, Pango
 
 SERVERS = [("http://192.168.1.158:8090", 0.8), ("https://listen.andrewb.site", 4)]
 SESSION = Path.home() / ".config/PhoneOS/home-music"
@@ -121,7 +121,7 @@ class Server:
         raise OSError("No session from Home Music")
 
     def stream(self, song):
-        return f"{self.base}/api/stream/{urllib.parse.quote(song['id'], safe='')}"
+        return song["id"] if song["id"].startswith("file:") else f"{self.base}/api/stream/{urllib.parse.quote(song['id'], safe='')}"
 
     def cover(self, cover):
         path = COVERS / urllib.parse.quote(cover, safe="")
@@ -195,15 +195,6 @@ class Catalogue:
         return best, [s for s in self.songs if s["artist"] == best]
 
 
-def clock(seconds):
-    s = max(int(seconds), 0)
-    return f"{s // 60}:{s % 60:02d}"
-
-
-def label(text="", *classes, **props):
-    return Gtk.Label(label=text, xalign=0, css_classes=list(classes), ellipsize=Pango.EllipsizeMode.END, **props)
-
-
 def lyrics_of(structured, plain):
     for lyric in sorted((structured or {}).get("lyricsList", {}).get("structuredLyrics", []), key=lambda l: not l.get("synced")):
         lines = [(l.get("start") if lyric.get("synced") else None, l.get("value", "").strip() or "♪") for l in lyric.get("line", [])]
@@ -225,17 +216,6 @@ def shade(data):
         return tuple(int(c * 0.55) for c in best)
     except GLib.Error:
         return (91, 42, 134)
-
-
-def background(work, done):
-    def run():
-        try:
-            result = work()
-        except Exception as e:
-            result = e
-        GLib.idle_add(done, result)
-
-    threading.Thread(target=run, daemon=True).start()
 
 
 class Music(App):
@@ -523,6 +503,7 @@ class Music(App):
 
     def play(self, index):
         self.index = index
+        pause_others(self.name)
         self.start(0)
         self.cue()
         self.save()
@@ -679,6 +660,8 @@ class Music(App):
         else:
             self.player.set_state(Gst.State.PLAYING if self.playing else Gst.State.PAUSED)
         log("resume" if self.playing else "pause")
+        if self.playing:
+            pause_others(self.name)
         if not self.playing:
             self.save()
         self.hints()
@@ -866,6 +849,19 @@ class Music(App):
             self.answer(call_id, f"Playing {songs[0]['title']} by {songs[0]['artist']}")
 
         background(work, done)
+
+    def tool_open_file(self, call_id, path):
+        p = Path(path)
+        found = GstPbutils.Discoverer.new(10 * Gst.SECOND).discover_uri(p.as_uri())
+        streams = found.get_audio_streams()
+        tags = streams and streams[0].get_tags()
+        tag = lambda name: tags and tags.get_string(name)[1] or ""
+        self.queue, self.source = [{"id": p.as_uri(), "title": tag("title") or p.stem, "artist": tag("artist"), "album": tag("album"), "duration": found.get_duration() // Gst.SECOND, "cover": None, "album_id": None}], p.parent.name
+        self.play(0)
+        self.win.set_focus(None)
+        self.keyboard(False)
+        self.show_page("now")
+        return f"Playing {self.queue[0]['title']}"
 
     def tool_pause_music(self, call_id):
         if self.current() and self.playing:

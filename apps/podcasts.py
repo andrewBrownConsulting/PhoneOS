@@ -1,10 +1,7 @@
-import hashlib
 import math
-import html
 import json
 import re
 import sys
-import threading
 import time
 import urllib.parse
 import urllib.request
@@ -15,18 +12,17 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gst", "1.0")
-from phoneos import U, App, log, open_app
-from gi.repository import Gdk, Gio, GLib, Gst, Gtk, Pango
+from phoneos import SPONSOR, U, App, background, clock, key, label, length, log, open_app, pause_others, sections
+from gi.repository import Gdk, GLib, Gst, Gtk, Pango
 
 DATA = Path.home() / ".config/phoneos/podcasts.json"
 CACHE = Path.home() / ".cache/phoneos/podcasts"
+BAR = Path.home() / ".cache/phoneos/bar/Podcasts"
 NS = {"itunes": "http://www.itunes.com/dtds/podcast-1.0.dtd", "podcast": "https://podcastindex.org/namespace/1.0"}
 AGENT = {"User-Agent": "PhoneOS-Podcasts/1.0"}
 SPEEDS = (1.0, 1.2, 1.5, 1.8, 2.0)
 SLEEPS = (None, 15, 30, 60, "end")
 BACK_S, FORWARD_S, SAVE_S, FRESH_S, UNDO_S, DONE_S, LAND_S = 15, 30, 5, 1800, 6, 30, 5
-LONG, SHORT = re.compile(r"(\d{2}):(\d{2}):(\d{2})"), re.compile(r"(?<![\d:])(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?![\d:])")
-SPONSOR = re.compile(r"\b(ads?|advert\w*|sponsor\w*|promo\w*|ad break)\b", re.I)
 CSS = f"""
 .crumb {{ color: #66667a; font-size: {12 * U}px; margin: {16 * U}px {24 * U}px 0; }}
 .heading {{ font-size: {32 * U}px; font-weight: 700; margin: {4 * U}px {24 * U}px {12 * U}px; }}
@@ -62,10 +58,6 @@ def fetch(url, timeout=20):
     return urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=timeout).read()
 
 
-def key(text):
-    return hashlib.sha1(text.encode()).hexdigest()
-
-
 def seconds(text):
     parts = [p for p in (text or "").strip().split(":") if p.strip().isdigit()]
     return sum(int(p) * 60 ** i for i, p in enumerate(reversed(parts)))
@@ -76,20 +68,6 @@ def stamp(text):
         return parsedate_to_datetime(text).timestamp()
     except (TypeError, ValueError):
         return 0
-
-
-def sections(notes):
-    text = html.unescape(re.sub(r"<(br|/p|p|li|/li)[^>]*>", "\n", notes or "", flags=re.I))
-    text, found = re.sub(r"<[^>]+>", "", text), []
-    stamp = LONG if len(LONG.findall(text)) >= 3 and not SHORT.search(LONG.sub("", text)) else SHORT
-    for line in text.splitlines():
-        marks = list(stamp.finditer(line))
-        for i, mark in enumerate(marks):
-            title = line[mark.end():marks[i + 1].start() if i + 1 < len(marks) else None]
-            title = re.split(r"(?<=[a-z])(?=[A-Z]{2})|https?://", title)[0].strip(" -–—:|·()[]\t")
-            found.append((int(mark[1] or 0) * 3600 + int(mark[2]) * 60 + int(mark[3]), title[:80]))
-    starts = [start for start, _ in found]
-    return found if len(found) >= 3 and starts == sorted(starts) and starts[0] < 120 else []
 
 
 def parse(xml):
@@ -114,34 +92,9 @@ def search(text):
             for r in json.loads(fetch(url)).get("results", []) if r.get("feedUrl")]
 
 
-def clock(s):
-    s = max(int(s), 0)
-    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
-
-
-def length(s):
-    s = int(s)
-    return f"{s // 3600} h {s % 3600 // 60} min" if s >= 3600 else f"{max(s // 60, 1)} min"
-
-
 def day(ts):
     days = (time.time() - ts) / 86400
     return "Today" if days < 1 else time.strftime("%A", time.localtime(ts)) if days < 6 else time.strftime("%-d %b", time.localtime(ts))
-
-
-def label(text="", *classes, **props):
-    return Gtk.Label(label=text, xalign=0, css_classes=list(classes), ellipsize=Pango.EllipsizeMode.END, **props)
-
-
-def background(work, done):
-    def run():
-        try:
-            result = work()
-        except Exception as e:
-            result = e
-        GLib.idle_add(lambda: done(result) and False)
-
-    threading.Thread(target=run, daemon=True).start()
 
 
 class Podcasts(App):
@@ -165,7 +118,7 @@ class Podcasts(App):
         self.lists, self.scrolls, self.notes = {}, {}, {}
         self.show_feed, self.came_from, self.removed, self.undo_timer = None, "home", None, 0
         self.playing, self.rate, self.sleep, self.sleep_at, self.chapters, self.loading = False, 1.0, None, None, [], None
-        self.saved, self.refreshed, self.searching, self.scrub, self.scrub_from, self.target = 0, 0, 0, None, None, None
+        self.saved, self.refreshed, self.searching, self.scrub, self.scrub_from, self.target, self.active = 0, 0, 0, None, None, None, False
         self.player = Gst.ElementFactory.make("playbin")
         self.player.set_property("audio-filter", Gst.ElementFactory.make("scaletempo"))
         bus = self.player.get_bus()
@@ -183,6 +136,7 @@ class Podcasts(App):
         self.refresh()
         GLib.timeout_add(250, self.tick)
         self.show_page("home")
+        self.mark()
         return self.pages
 
     def list_page(self, page, crumb, heading):
@@ -508,7 +462,7 @@ class Podcasts(App):
         self.cue()
         self.playing = True
         self.load(at)
-        self.pause_music()
+        pause_others(self.name)
         self.save()
         self.fill_home()
 
@@ -594,7 +548,7 @@ class Podcasts(App):
         else:
             self.player.set_state(Gst.State.PLAYING if self.playing else Gst.State.PAUSED)
         if self.playing:
-            self.pause_music()
+            pause_others(self.name)
         log("resume" if self.playing else "pause")
         self.store()
         self.fill_home()
@@ -617,6 +571,7 @@ class Podcasts(App):
         self.playing, self.sleep, self.sleep_at = False, None, None
         self.player.set_state(Gst.State.NULL)
         self.save()
+        self.mark()
         self.redraw()
         self.hints()
 
@@ -624,12 +579,9 @@ class Podcasts(App):
         error, _ = message.parse_error()
         log(f"playback failed: {error.message}")
         self.playing = False
+        self.mark()
         self.note("home", f"Couldn't play: {error.message}")
         self.hints()
-
-    def pause_music(self):
-        call = GLib.Variant("s", json.dumps({"id": "podcasts", "name": "pause_music", "args": {}}))
-        Gio.bus_get_sync(Gio.BusType.SESSION).call("org.phoneos.Music", "/org/phoneos/Music", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("tool", [call], {})), None, 0, -1, None, None)
 
     def store(self):
         e = self.current()
@@ -637,6 +589,15 @@ class Podcasts(App):
             at, total = self.position(), self.total()
             self.data["progress"][e["guid"]] = {**self.progress(e["guid"]), "feed": self.data["now"]["feed"], "at": at, "length": total, "played": total - at < DONE_S and total > DONE_S, "when": time.time()}
             self.save()
+        self.mark()
+
+    def mark(self):
+        text = f"▶ {length((self.total() - self.position()) / self.rate)} left" if self.playing and not self.active and self.current() else ""
+        if text:
+            BAR.parent.mkdir(parents=True, exist_ok=True)
+            BAR.write_text(text)
+        else:
+            BAR.unlink(missing_ok=True)
 
     def save(self):
         DATA.parent.mkdir(parents=True, exist_ok=True)
@@ -782,8 +743,10 @@ class Podcasts(App):
         self.tick()
 
     def shown(self, active):
+        self.active = active
         if active:
             self.refresh()
+        self.mark()
 
     def find_show(self, name):
         wanted = name.casefold().strip()

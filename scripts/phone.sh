@@ -27,6 +27,11 @@ texts-fixture)
 	args=$(for a; do printf "'%s' " "$(printf %s "$a" | sed "s/'/'\\\\''/g")"; done)
 	"$SSH" "cat >/tmp/texts_fixture.py && echo $PASSWORD | sudo -S -p '' python3 -I /tmp/texts_fixture.py $args" <"$HERE/texts_fixture.py"
 	;;
+mail-fixture)
+	shift
+	args=$(for a; do printf "'%s' " "$(printf %s "$a" | sed "s/'/'\\\\''/g")"; done)
+	"$SSH" "cat >/tmp/mail_fixture.py && echo $PASSWORD | sudo -S -p '' python3 -I /tmp/mail_fixture.py $args" <"$HERE/mail_fixture.py"
+	;;
 alfred-eval)
 	shift
 	exec python3 "$HERE/alfred_eval.py" "$@"

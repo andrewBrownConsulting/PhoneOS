@@ -85,7 +85,7 @@ during a drain run) and polls until it finishes. It prints a one-line summary an
 out/perf-<timestamp>.json.
 
 - Memory: RSS, PSS and swap per process (our apps by script name, llama-server and whisper-server by port,
-  sway, squeekboard, pipewire, pipewire-pulse, wireplumber) and total/available memory and swap.
+  sway, wvkbd-phoneos, pipewire, pipewire-pulse, wireplumber) and total/available memory and swap.
 - CPU: per-process CPU % of one core over `--seconds` (default 10, leave the phone alone), busy % of all
   cores, load average, and mean/max frequency per cluster.
 - Battery: capacity, status, plugged, current, voltage and draw in W (positive = taken from the battery).
@@ -111,5 +111,10 @@ out/perf-<timestamp>.json.
 Texts runs against the vm's own conduit: `scripts/vm.sh run dev scripts/phone.sh texts-fixture` makes a DM from Sam and a
 Family group (with Mum, back-dated messages and a photo; a second run does nothing), and
 `... texts-fixture say sam|mum TEXT [family]` posts a message as them (Sam to the DM, or to Family with `family`; Mum to Family).
+
+Mail runs against the vm's own dovecot and an SMTP sink: `scripts/vm.sh run dev scripts/phone.sh mail-fixture` seeds a
+mailbox and signs Mail in as andy@phone.test; `... mail-fixture say sam TEXT` delivers a message, `break` / `fix` changes the
+password, `smtp off|on` stops or starts the sink and `ls INBOX|Sent` lists a folder. Contacts and Calendar test against a
+Radicale server installed in the vm only (not on the apk line).
 
 Alfred works as on the phone: the base has the models, and `start` copies Alfred's voices from the phone once (cached in out/vm/alfred). Instances live in out/vm/<name> (a copy-on-write overlay; SSH from port 2301 up). The display is software rendered.

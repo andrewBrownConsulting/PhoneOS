@@ -9,17 +9,69 @@ the least code possible. No code comments.
   scripts/ssh.sh and scripts/phone-lock.sh). Session: Sway (off-the-shelf wlroots compositor, configured by text, IPC via swaymsg); the status bar and the Pad are their own programs on the layer-shell (gtk4-layer-shell) with exclusive zones, and apps are separate programs shown full size in the middle (Andy, 1 Dec: start as we mean to continue, use a compositor, don't worry about the cost). Camera: libcamera through
   GStreamer `libcamerasrc`. Apps: Python + GTK4 (PyGObject).
 - Programs (apps/): statusbar.py and pad.py (layer-shell bands), buttons.py (power and volume keys from Sway
-  nop bindings, the volume bar, volume up + power within 0.6 s = screenshot to ~/Pictures; Sway drops one release
+  nop bindings, screen on or off read from Sway's outputs, the volume bar, volume up + power within 0.6 s = screenshot to ~/Pictures; Sway drops one release
   in a key combo, so combos go by press times), home.py, camera.py, gallery.py, notes.py and podcasts.py
   (apps; podcasts fetches RSS feeds directly, finds shows through the iTunes search API, streams with playbin + scaletempo; sections come from podcast:chapters or the timestamps in the episode notes, swipes left/right skip between them (else back 15 s / forward 30 s), a swipe down lists them with speed and sleep, chapters titled as ads are skipped), settings.py (Train my voice; Sound: a 5-band EQ per output), sound.py (the EQ: PipeWire filter-chain
   smart filters in front of the speaker, wired and Bluetooth sinks, written to ~/.config/pipewire from
   ~/.config/phoneos/eq.json, changed live with pw-cli; the speaker also has a fixed measured correction),
   texts.py (messages: a urllib Matrix client of the local conduit, with mautrix-whatsapp linked by pairing code; set up
   by session/texts-setup; starts with the session, unread count or "!" in the status bar through ~/.cache/phoneos/bar/Texts),
-  phoneos.py (shared: units, style, Sway helpers, the App base). Keyboard: squeekboard (off the shelf,
-  input-method-v2), themed by session/keyboard.css and scaled to the Pad's third
-  minus the Pad's keyboard bar (a bottom-layer band arranged on top of it; swipe down on it hides the
-  keyboard, a short swipe up hides it and sends back, a long pull up past a third of the screen goes home; a sideways drag on it moves the text cursor a character per 8 units, sent as cursor:<n> and handled by the App base in any focused text field). Stevia (Phosh's keyboard, with word completion) needs phoc's zphoc_device_state_v1 and will not run under Sway, so we stay on squeekboard. While it is visible the Pad is hidden, so apps never resize. Notes are Markdown files in ~/Notes. Each app is a Gtk.Application `org.phoneos.<Name>`; the
+  videos.py (YouTube channels through yt-dlp and their UULF Atom feeds, no Shorts; uridecodebin3 into gtk4paintablesink,
+  SponsorBlock skips with undo, chapters left/right; audio-only in the background, shown through ~/.cache/phoneos/bar/Videos;
+  plays through a local chunk proxy that keeps up to 60 min ahead on disk in ~/.cache/phoneos/videos/ahead, deletes what is
+  behind, and downloads ahead only on unmetered networks; a swipe down is full screen, hold is the sheet. (Andy, 4 Dec 2026):
+  Videos full screen hides the bar and the Pad; a touch shows the time, a swipe on the video or the power key leaves it),
+  usbstick.py (USB Stick, Andy 4 Dec 2026: the phone is a USB drive until stopped; a preallocated exFAT image
+  /var/lib/usb-stick/stick.img given to the computer as configfs mass storage next to pmOS's NCM in gadget g1, or
+  loop-mounted at /media/usb-stick (~/USB Stick links to it) when off, never both; the root helper session/usb-stick
+  through sudo (/etc/sudoers.d/zz-phoneos-usb-stick) does every change and writes only root-owned paths (the bar mark
+  ~/.cache/phoneos/bar/USB as user); the openrc service usb-stick keeps the state across boots and re-inserts it for the
+  next computer; the first start after a boot rebinds the port, so USB networking drops for a second or two, and a
+  failed bind takes the stick back out and rebinds),
+  clock.py (alarms and timers in ~/.local/share/phoneos/clock.json; starts with the session; a ring wakes the screen, pauses
+  the players and plays sound-theme-freedesktop at 70%, restoring the volume after; tap snoozes, a confirm hold stops; each
+  alarm remembers the due moment it last handled, so a reload rings again and never twice; next alarm in ~/.cache/phoneos/clock-next),
+  agenda.py (Calendar: .ics files in ~/Calendar, CalDAV through vdirsyncer with the account Contacts sets up in
+  ~/.config/phoneos/dav.json; starts with the session for reminders (chime + bar mark ~/.cache/phoneos/bar/Calendar);
+  Agenda, Day and Event pages, rows changed by turning; repeats shown, only title, place and reminder of a repeat change;
+  birthdays from Contacts), contacts.py (vCards in ~/Contacts, CardDAV through vdirsyncer, set up here for Calendar too;
+  undo on a swipe right; Import from WhatsApp copies the names and numbers saved in WhatsApp from the bridge's provisioning
+  /v3/contacts, skipping numbers already saved), mail.py (one IMAP account: mbsync into the Maildir ~/Mail, notmuch to search, msmtp to send,
+  w3m for HTML; session/mail-sync runs every 5 min under a flock and writes the bar mark; sends wait 6 s for undo; failed
+  sends stay as "Not sent" rows and retry after each sync; another address moves the old mail to ~/Mail-<email>),
+  authenticator.py (TOTP/HOTP from otpauth URIs in ~/.config/phoneos/otp.json, mode 600; add by front-camera QR scan
+  (zbar), the latest picture (zbarimg) or typing; tap copies a paste-once code with wl-copy that clears when it expires;
+  codes are never logged), maps.py (libshumate over OSM tiles cached in ~/.cache/phoneos/maps, Nominatim search,
+  Valhalla walk/cycle/drive routes, GeoClue position (session/geoclue-maps.conf); endpoints in ~/.config/phoneos/maps.json,
+  places in ~/.local/share/phoneos/places.json; pan mode with tap-slide zoom), files.py (browses home with Gio, delete is
+  the freedesktop trash with undo and a Trash screen, emptied after 30 days or by a confirm hold; hands a file to an app
+  that has tool_open_file (Notes writes it back only when edited), else the Gio default app),
+  phoneos.py (shared: units, style, Sway helpers, the App base). Keyboard: wvkbd 0.21 (off the shelf, virtual-keyboard-v1 + input-method-v2)
+  with session/wvkbd.patch, built from source by deploy.sh into /usr/local/bin/wvkbd-phoneos only when the patch changes. The patch
+  adds layout.phoneos.h / config.phoneos.h (the dark iOS keyboard: rounded light letter keys with a shadow, darker function keys,
+  lowercase caps, iOS rows, 123 and #+= layouts that return to letters after space, six emoji pages as a plain grid with a category
+  row, the iOS preview balloon on press (none in password fields), a fading blue glide trail instead of tinted keys,
+  keys type on release; shift taps once, a double tap within 350 ms locks caps from any state), delete that repeats after 450 ms
+  (every 90 ms, words after 20), a space-bar trackpad (hold 350 ms: the keys go blank and the cursor follows), --flick-hide and
+  --print-visibility (to upstream). pad.py starts it sized to the Pad's third minus the keyboard bar and reads its -O output:
+  \x0e / \x0f shown / hidden, \x11 the text before the cursor (input-method surrounding text), \x12 hint and purpose, \x13 trackpad,
+  \x17 a word deleted, a key line with \x10 W H and the touch points. It writes commands to wvkbd's stdin: s1 / s0 set or clear the
+  shift latch (auto-capitals), r<n>\t<text> deletes n bytes before the cursor and commits text, f<px> <px/ms> retunes the flick.
+  A quick mostly-downward flick (40 units at flick_speed, 1 unit/ms, in Settings > Gestures; or over 13 units at half that speed if
+  lifted sooner) starting on any key hides it and types nothing. The App base creates GTK's Wayland input-method context before
+  its window shows, because sway never sends enter to a text-input created later on an already focused window. Sway sets repeat_rate 0, so held letters never repeat.
+  apps/glide.py: FlorisBoard's statistical glide classifier ported to numpy (NOTICE) over apps/words-en-gb.txt (scripts/words.py:
+  wordfreq's top 60k English words in words-gb, CC-BY-SA 4.0), plus Words: noisy-channel autocorrect (rapidfuzz OSA candidates,
+  a key-distance cost from the real touch points, frequency rank), contractions (dont, im, i, thats, whos) and completions, conservative on words of five letters or fewer; words learned
+  by reverting a correction go to ~/.local/share/phoneos/words.txt. In text fields (not passwords, numbers or no-spellcheck hints)
+  pad.py autocorrects on space or punctuation, capitalises sentences, turns a double space into ". ", curls quotes and apostrophes,
+  spaces glides automatically (not after an opening bracket or quote); all of this only while the input method is active;
+  backspace right after a correction offers the original; the keyboard bar is the iOS predictive bar: three slots with dividers,
+  "typed" in quotes, the correction as a pill in the middle, completions or glide alternatives (a tap swaps the word in), the
+  handle when empty; swipe down on it hides the keyboard, a short swipe up hides it and sends back, a long pull up past a third
+  of the screen goes home; a sideways drag on it moves the text cursor a character per 8 units (cursor:<n>, handled by the App base).
+  Apps show and hide it with App.keyboard (SIGUSR2 / SIGUSR1); --auto is on and shows it when a GTK text field
+  gains focus (text-input-v3 enable), even without App.keyboard, but a tap in a field that already has focus does not. While it is visible the Pad is hidden, so apps never resize. Notes are Markdown files in ~/Notes. Each app is a Gtk.Application `org.phoneos.<Name>`; the
   Pad talks to the focused app (Sway focus events) over GApplication's standard org.gtk.Actions: it activates
   the `pad` action with the gesture name (back, down, left, right, tap, hold, hold-in, hold-out, hold-end,
   hold-cancel, drag-up/down/left/right, drag-end; home and back are also buttons inside the Pad's left edge, so the Pad is one shell: buttons, then the gesture zones) and shows the app's stateful
@@ -49,8 +101,11 @@ the least code possible. No code comments.
   "open" to bring the app forward) and implements tool_<name>(call_id, **args) returning the reply text (or calling
   self.answer(call_id, text) later). Alfred reads every *.tools.json, lets the model pick one, makes sure the app is
   running, activates its `tool` action and waits for `tool-result`. A power-button hold summons Alfred from anywhere;
-  its `summon-state` (label, text, class) shows on the Pad over the focused app; a reply (sheet, asked, close) rises as a sheet out of the top of the Pad (a second layer surface, no exclusive zone, up to the status bar): Pad drags scroll it and keep it open, a Pad tap or a tap or swipe down on the sheet's top strip closes it, a blue line round the whole outline of sheet and Pad (each surface draws the shared outline, so it reads as one shape) drains until it closes (the border is where the Pad shows time: confirm fill, loading spin, this countdown); summon states carry no status words, the Pad colour says listening (amber) or thinking (green). llama-server keeps the summon prompt
-  with the tools in its own slot (id_slot 1, -np 2), so only the request itself is read each time.
+  its `summon-state` (label, text, class) shows on the Pad over the focused app; a reply (sheet, asked, close) rises as a sheet out of the top of the Pad (a second layer surface, no exclusive zone, up to the status bar): Pad drags scroll it and keep it open, a Pad tap or a tap or swipe down on the sheet's top strip closes it, a blue line round the whole outline of sheet and Pad (each surface draws the shared outline, so it reads as one shape) drains until it closes (the border is where the Pad shows time: confirm fill, loading spin, this countdown); summon states carry no status words, the Pad colour says listening (amber) or thinking (green). Each summon sends only a shortlist
+  (the 16 tools whose words best match the request by rapidfuzz token_set_ratio, the focused app's tools and open_app) as
+  one-line signatures, and forces the reply through a JSON schema (one listed tool with its own arguments, or {"answer"}) at
+  temperature 0, so the prompt stays ~550 tokens however many tools exist; slot 1 (id_slot 1, -np 2) keeps the summon prefix.
+  Accuracy comes from tools.json wording: a request must share words with its tool's name or description.
 - V1 (~/LocalStorage/PhoneOS) is read-only reference: reuse ideas and, only where off-the-shelf fails,
   small proven pieces of code.
 

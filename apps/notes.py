@@ -294,7 +294,7 @@ class Notes(App):
     def save(self):
         self.saver = 0
         text = marks(self.buffer.get_text(*self.buffer.get_bounds(), False))
-        if text.strip():
+        if text.strip() or NOTES not in self.note.parents:
             tmp = self.note.with_suffix(".tmp")
             tmp.write_text(text if text.endswith("\n") else text + "\n")
             tmp.replace(self.note)
@@ -307,7 +307,7 @@ class Notes(App):
     def close(self):
         if self.saver:
             GLib.source_remove(self.saver)
-        self.save()
+            self.save()
         self.win.set_focus(None)
         self.keyboard(False)
         self.pages.set_visible_child_name("list")
@@ -356,6 +356,10 @@ class Notes(App):
         if not hit:
             return f"No note mentions {words}" if words else "There are no notes"
         return " ".join(line.strip("# ") for line in hit.path.read_text().splitlines() if line.strip())
+
+    def tool_open_file(self, call_id, path):
+        self.open(Note(Path(path)))
+        return f"Opened {Path(path).name}"
 
     def shown(self, active):
         if not active and self.pages.get_visible_child_name() == "edit":

@@ -20,6 +20,7 @@ from pathlib import Path
 
 import gi
 import numpy
+from rapidfuzz import fuzz, process, utils
 
 gi.require_version("Gst", "1.0")
 import sound
@@ -41,6 +42,8 @@ RATE, LIVE_MS, MIN_S, LIVE_S = 16000, 300, 0.6, 10
 MODEL_NAME = "Qwen 3 1.7B · on this phone"
 SYSTEM = "You are Alfred, a helpful assistant on Andy's phone. Answer briefly and plainly."
 SUMMON = "You are Alfred, the assistant built into Andy's phone. When a request matches one of your tools, call it. Otherwise answer in one or two short sentences."
+REPLY = '\n\nReply in JSON: {"name": tool, "arguments": {...}} to use a tool, or {"answer": "..."} to answer.'
+SHORTLIST = 16
 ASSISTANT = CHATS / "assistant.json"
 READ_S, TOOL_S = 4, 20
 UNDO_S = 6
@@ -183,13 +186,30 @@ def wav(pcm):
 
 
 def catalogue():
-    tools, owners = [], {}
-    for path in sorted(Path(HERE).glob("*.tools.json")):
-        found = json.loads(path.read_text())
-        for tool in found["tools"]:
-            owners[tool["name"]] = (found["app"], tool.get("open", False))
-            tools.append({"type": "function", "function": {k: tool[k] for k in ("name", "description", "parameters")}})
-    return tools, owners
+    return [{**tool, "app": found["app"]} for path in sorted(Path(HERE).glob("*.tools.json")) for found in [json.loads(path.read_text())] for tool in found["tools"]]
+
+
+def shortlist(text, tools, focused):
+    docs = {t["name"]: f"{t['app']} {t['name'].replace('_', ' ')} {t['description']} " + " ".join(f"{k} {v.get('description', '')}" for k, v in t["parameters"].get("properties", {}).items()) for t in tools}
+    keep = {hit[2] for hit in process.extract(text, docs, scorer=fuzz.token_set_ratio, processor=utils.default_process, limit=SHORTLIST)} | {"open_app"}
+    return sorted((t for t in tools if t["name"] in keep or f"org.phoneos.{t['app']}" == focused), key=lambda t: f"org.phoneos.{t['app']}" != focused)
+
+
+def signature(t):
+    props, need = t["parameters"].get("properties", {}), t["parameters"].get("required", [])
+    args = ", ".join(f"{k}{'' if k in need else '?'}: {'|'.join(map(str, v['enum'])) if 'enum' in v else v.get('type', 'string')}{' (' + v['description'] + ')' if v.get('description') else ''}" for k, v in props.items())
+    return f"{t['name']}({args}): {t['description']}"
+
+
+def reply_schema(tools):
+    return {"anyOf": [{"type": "object", "properties": {"name": {"const": t["name"]}, "arguments": {**t["parameters"], "additionalProperties": False}}, "required": ["name", "arguments"], "additionalProperties": False} for t in tools]
+            + [{"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False}]}
+
+
+def focused_app():
+    def find(node):
+        return node.get("app_id") if node.get("focused") else next(filter(None, map(find, node.get("nodes", []) + node.get("floating_nodes", []))), None)
+    return find(json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True).stdout or "{}"))
 
 
 class Voice:
@@ -557,10 +577,12 @@ class Alfred(App):
         base, name = (base, "") if base else brain()
         if not base:
             return "My model isn't running"
-        tools, owners = catalogue()
+        tools = shortlist(text or "Hello", catalogue(), focused_app())
         facts = "".join(f"\n{p.read_text().strip()}" for p in sorted(Path(CONTEXT).glob("*.txt"))) if Path(CONTEXT).is_dir() else ""
         now = "; ".join(p.read_text().strip() for p in sorted(Path(STATE).glob("*.txt")) if self.running(f"org.phoneos.{p.stem}")) if text and Path(STATE).is_dir() else ""
-        body = {"messages": [{"role": "system", "content": SUMMON + facts}, {"role": "user", "content": f"(Phone now: {now}.)\n{text}" if now else text or "Hello"}], "tools": tools,
+        system = SUMMON + facts + "\n\nYour tools:\n" + "\n".join(map(signature, tools)) + REPLY
+        body = {"messages": [{"role": "system", "content": system}, {"role": "user", "content": f"(Phone now: {now}.)\n{text}" if now else text or "Hello"}],
+                "response_format": {"type": "json_object", "schema": reply_schema(tools)}, "temperature": 0,
                 "chat_template_kwargs": {"enable_thinking": False}, "id_slot": 1, "cache_prompt": True, "max_tokens": 1 if text is None else 200}
         url = urllib.parse.urlsplit(base)
         conn = http.client.HTTPConnection(url.hostname, url.port, timeout=300)
@@ -572,11 +594,13 @@ class Alfred(App):
         finally:
             conn.close()
         log(f"answered by {base}")
-        for call in message.get("tool_calls") or []:
-            name = call["function"]["name"]
-            if name in owners and asking == self.asking:
-                return self.use(name, json.loads(call["function"].get("arguments") or "{}"), *owners[name])
-        return (message.get("content") or "").strip() or "I'm not sure how to help with that"
+        if text is None:
+            return ""
+        reply, owners = json.loads(message.get("content") or "{}"), {t["name"]: t for t in tools}
+        if reply.get("name") in owners and asking == self.asking:
+            tool = owners[reply["name"]]
+            return self.use(tool["name"], reply.get("arguments") or {}, tool["app"], tool.get("open", False))
+        return (reply.get("answer") or "").strip() or "I'm not sure how to help with that"
 
     def sync(self):
         def run():

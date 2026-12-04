@@ -42,7 +42,7 @@ TUNING = Path.home() / ".config/phoneos/gestures.json"
 REPORT = Path.home() / ".cache/phoneos/last-gesture"
 STEPS = [("swipe", "Swipe up quickly, the way you go back", 5), ("scroll", "Scroll slowly, the way you browse a list", 5),
          ("still", "Rest your thumb still for a moment, then lift", 3)]
-TUNABLE = [("swipe_speed", "Swipe above", 0.1, 2.0, 0.05, "{:.2f} units/ms", 0.35), ("decide", "Decide after", 10, 60, 2, "{:.0f} units", 30),
+TUNABLE = [("flick_speed", "Keyboard flick above", 0.3, 3.0, 0.05, "{:.2f} units/ms", 1.0), ("swipe_speed", "Swipe above", 0.1, 2.0, 0.05, "{:.2f} units/ms", 0.35), ("decide", "Decide after", 10, 60, 2, "{:.0f} units", 30),
            ("wheel_arm_ms", "Wheel arms", 100, 600, 25, "{:.0f} ms", 250), ("hold_ms", "Hold after", 200, 800, 50, "{:.0f} ms", 400),
            ("wheel_step", "Wheel step", 15, 60, 5, "{:.0f}°", 30), ("deadzone", "Wheel zone", 8, 60, 2, "{:.0f} units", 20)]
 

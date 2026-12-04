@@ -128,13 +128,16 @@ def immich_seconds(text):
     return int(h) * 3600 + int(m) * 60 + float(s)
 
 
+def local_item(path, video=False):
+    return Item(str(path), datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds"), video, path=path)
+
+
 def local_items():
     out = []
     for folder, video, kinds in (("Pictures", False, (".jpg", ".jpeg", ".png")), ("Videos", True, (".mkv", ".mp4", ".webm"))):
         for path in (HOME / folder).glob("*"):
             if path.suffix.lower() in kinds:
-                when = datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds")
-                out.append(Item(str(path), when, video, path=path))
+                out.append(local_item(path, video))
     return out
 
 
@@ -527,7 +530,8 @@ class Gallery(App):
     def build(self):
         self.immich = Immich()
         self.loader = Loader(self.immich)
-        self.items, self.periods, self.albums, self.remote, self.pending = [], {}, [], {"assets": [], "albums": []}, None
+        self.items, self.extra, self.periods, self.albums, self.remote, self.pending = [], [], {}, [], {"assets": [], "albums": []}, None
+        self.back_to = ""
         self.scroller_tick, self.scrolled_at = 0, 0.0
         self.status = Gtk.Label(css_classes=["sub"], halign=Gtk.Align.START, ellipsize=3, max_width_chars=1, hexpand=True, xalign=0)
         self.title = Gtk.Label(css_classes=["title"], halign=Gtk.Align.START)
@@ -683,7 +687,7 @@ class Gallery(App):
             self.rebuild()
 
     def rebuild(self):
-        items = local_items() + [Item(*a) for a in self.remote["assets"]]
+        items = local_items() + self.extra + [Item(*a) for a in self.remote["assets"]]
         items.sort(key=lambda i: i.when)
         if [i.key for i in items] == [i.key for i in self.items] and len(self.albums) == len(self.remote["albums"]) + 2:
             return
@@ -792,6 +796,9 @@ class Gallery(App):
             self.play.set_visible(item.video)
 
     def close_photo(self):
+        if self.back_to:
+            open_app(self.back_to)
+            self.back_to = ""
         self.pager.settle()
         self.pages.set_visible_child_name("album" if self.came_from == "album" else "browse")
         self.grids[self.came_from].scroll_to(self.pager.at, Gtk.ListScrollFlags.NONE, None)
@@ -952,6 +959,15 @@ class Gallery(App):
         if same:
             return f"The first of {same} from {shown}" if same > 1 else f"The one from {shown}"
         return f"Nothing from {wanted:%-d %B %Y}; the nearest is from {shown}"
+
+    def tool_open_file(self, call_id, path, back=""):
+        p, self.back_to = Path(path), back
+        self.rebuild()
+        if str(p) not in self.by_key:
+            self.extra.append(local_item(p))
+            self.rebuild()
+        self.show_item(self.by_key[str(p)])
+        return f"Showing {p.name}"
 
     def shown(self, active):
         if active and self.items:

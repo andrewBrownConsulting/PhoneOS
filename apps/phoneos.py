@@ -1,16 +1,20 @@
 import faulthandler
+import hashlib
+import html
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Gdk, Gio, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
 faulthandler.register(signal.SIGUSR1, all_threads=True)
 SCREEN = Gdk.Display.get_default().get_monitors()[0].get_geometry()
@@ -20,10 +24,76 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONTEXT = os.path.expanduser("~/.cache/phoneos/context")
 STATE = os.path.expanduser("~/.cache/phoneos/state")
 CSS = 'window { background: #0f0f14; color: #ffffff; font-family: "Droid Sans"; }\n'
+LONG, SHORT = re.compile(r"(\d{2}):(\d{2}):(\d{2})"), re.compile(r"(?<![\d:])(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?![\d:])")
+SPONSOR = re.compile(r"\b(ads?|advert\w*|sponsor\w*|promo\w*|ad break)\b", re.I)
 
 
 def log(event):
     print(f"{time.monotonic():.3f} {os.path.basename(sys.argv[0])} {event}", flush=True)
+
+
+def key(text):
+    return hashlib.sha1(text.encode()).hexdigest()
+
+
+def clock(s):
+    s = max(int(s), 0)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def length(s):
+    s = int(s)
+    return f"{s // 3600} h {s % 3600 // 60} min" if s >= 3600 else f"{max(s // 60, 1)} min"
+
+
+def label(text="", *classes, **props):
+    return Gtk.Label(**{"label": text, "xalign": 0, "css_classes": [c for c in classes if c], "ellipsize": Pango.EllipsizeMode.END, **props})
+
+
+def column(*widgets):
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    for widget in widgets:
+        box.append(widget)
+    return box
+
+
+def background(work, done):
+    def run():
+        try:
+            result = work()
+        except Exception as e:
+            result = e
+        GLib.idle_add(lambda: done(result) and False)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def sections(notes):
+    text = html.unescape(re.sub(r"<(br|/p|p|li|/li)[^>]*>", "\n", notes or "", flags=re.I))
+    text, found = re.sub(r"<[^>]+>", "", text), []
+    stamp = LONG if len(LONG.findall(text)) >= 3 and not SHORT.search(LONG.sub("", text)) else SHORT
+    for line in text.splitlines():
+        marks = list(stamp.finditer(line))
+        for i, mark in enumerate(marks):
+            title = line[mark.end():marks[i + 1].start() if i + 1 < len(marks) else None]
+            title = re.split(r"(?<=[a-z])(?=[A-Z]{2})|https?://", title)[0].strip(" -–—:|·()[]\t")
+            found.append((int(mark[1] or 0) * 3600 + int(mark[2]) * 60 + int(mark[3]), title[:80]))
+    starts = [start for start, _ in found]
+    return found if len(found) >= 3 and starts == sorted(starts) and starts[0] < 120 else []
+
+
+def call_tool(app, name, **args):
+    call = GLib.Variant("s", json.dumps({"id": "", "name": name, "args": args}))
+    Gio.bus_get_sync(Gio.BusType.SESSION).call(f"org.phoneos.{app}", f"/org/phoneos/{app}", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("tool", [call], {})), None, 0, -1, None, None)
+
+
+def pause_others(me):
+    for app, name, args in (("Music", "pause_music", {}), ("Podcasts", "pause_podcast", {}), ("Videos", "control_video", {"action": "pause"})):
+        if app != me:
+            try:
+                call_tool(app, name, **args)
+            except GLib.Error:
+                pass
 
 
 def style(css):
@@ -110,7 +180,11 @@ class App(Gtk.Application):
         self.tool_result.set_state(GLib.Variant("s", json.dumps({"id": call_id, "text": text})))
 
     def keyboard(self, visible):
-        Gio.bus_get_sync(Gio.BusType.SESSION).call("sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "SetVisible", GLib.Variant("(b)", (visible,)), None, 0, -1, None, None)
+        self.wants_keyboard = visible
+        GLib.idle_add(self.signal_keyboard)
+
+    def signal_keyboard(self):
+        subprocess.run(["pkill", "-USR2" if self.wants_keyboard else "-USR1", "-x", "wvkbd-phoneos"])
 
     def hint(self, **hints):
         self.state.set_state(GLib.Variant("a{ss}", hints))
@@ -132,6 +206,7 @@ class App(Gtk.Application):
         style(self.css)
         self.win = Gtk.ApplicationWindow(application=self, title=self.name, child=self.build())
         self.win.connect("notify::is-active", lambda w, _: self.focused(w.is_active()))
+        GObject.new(GObject.type_from_name("GtkIMContextWayland")).set_client_widget(self.win)
         self.win.present()
 
     def focused(self, active):

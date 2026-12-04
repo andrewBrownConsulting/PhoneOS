@@ -2,12 +2,44 @@
 
 Things we want but have not built, newest first. Each says why it waits.
 
+- **Swipes on navigate screens** (4 Dec 2026): on this branch's Pad experiment (2076de5, Andy) a swipe on a list or grid
+  is one step that way, sent as drag-<way> then drag-end, so list screens have no left/right/down actions: Mail, Calendar
+  and Contacts tell a swipe from a slow drag by that pair (self.moves), Clock moved its list actions into the detail
+  screens. If the experiment is dropped, delete the self.moves guards.
+- **Clock** (4 Dec 2026, left out of v1 to ship sooner): vibration with the ring (feedbackd); the power key snoozes a
+  ring; an RTC wake once the phone suspends (rtcwake from ~/.cache/phoneos/clock-next); a supervisor that restarts Clock;
+  stopwatch and world clocks; choosing the sound or a song and the snooze length; bedtime; skipping one occurrence and
+  holidays; Calendar reminders through Clock; a second-by-second countdown in the bar (statusbar.py polls every 2 s).
+- **Calendar** (4 Dec 2026, left out of v1 to ship sooner): moving or retiming repeating events and making new ones;
+  reminders while the phone sleeps (RTC wake, with Clock) and notification banners (mako, with Texts); invitations (iTIP);
+  subscribed webcal calendars (vdirsyncer http storage); Google Calendar (OAuth client); a month and week view;
+  restoring a calendar removed on the server from ~/Calendar/.trash; tasks (VTODO).
+- **Contacts** (4 Dec 2026, left out of v1 to ship sooner): calling and SMS from a contact (waits for the SIM); photos;
+  Google contacts (OAuth client); sync with the app closed (a timer shared with Calendar); groups, merging duplicates,
+  sorting by surname; .vcf import and sharing a vCard in Texts; names in Texts and Mail; address rows that open Maps and
+  email rows that open Mail; an Alfred undo longer than the 6 s banner.
+- **Mail** (4 Dec 2026, left out of v1 to ship sooner): OAuth sign-in (Outlook, Microsoft 365, Google Workspace);
+  push (IMAP IDLE) and banners; attachments (save, open in Files, attach from Gallery); links (needs a browser) and
+  one-tap unsubscribe; several accounts, offering ~/Mail-<email> back on signing in again; other folders and server search;
+  an outbox that sends when the network returns (msmtpq); drafts on the server; HTML with images per sender; PGP.
+- **Authenticator** (4 Dec 2026, left out of v1 to ship sooner): importing Google Authenticator exports
+  (otpauth-migration); export as QR codes and an encrypted backup; an app lock or a passphrase on otp.json; renaming
+  and reordering; Steam Guard; typing a code into the focused field; codes from SMS (needs the SIM); choosing which
+  older deleted account to restore from the Pad. The front-camera scan is untested until it runs on the phone.
+- **Maps** (4 Dec 2026, left out of v1 to ship sooner): spoken turn-by-turn, re-routing and arrival; offline vector
+  maps (PMTiles on the home server); self-hosted Nominatim and Valhalla; beaconDB Wi-Fi positioning (opt-in); accuracy
+  circle and heading; renaming places; "Here" with a street address; public transport (Transitous); routes to contacts and
+  the next event's place; stopping tile fetches once offline; a Pad route with no fix starting from the last known fix.
+- **Files** (4 Dec 2026, left out of v1 to ship sooner): tool_open_file in Gallery, Music and Notes (Files hands over
+  as soon as one exists); a PDF view (poppler-glib); thumbnails; move, copy and multi-select; sort; search from the Pad;
+  sharing into Texts; a low-storage bar mark with Files closed; network shares (SFTP/SMB) and USB-C storage.
+- **USB Stick** (4 Dec 2026, left out of v1 to ship sooner): a CD-ROM mode (lun.0/cdrom with an ISO, to boot a PC
+  from the phone); a read-only mode; MTP through umtp-responder for live sharing with Linux and Windows (macOS has no
+  built-in MTP). The real gadget is only tested on the phone: the VM kernel has no dummy_hcd or configfs mass storage.
 - **The everyday apps** (Andy, 4 Dec 2026): PhoneOS needs users, and users need a phone with no missing basics.
   In order: calls and SMS (ModemManager or oFono); messaging (Matrix, bridged to WhatsApp, Signal and Telegram;
   the EU's Digital Markets Act opens WhatsApp to other clients); a browser (an off-the-shelf engine with a Pad
-  shell, which also covers banks, ride-hailing and shops on the web); maps and navigation (OpenStreetMap);
-  email, calendar and contacts (IMAP, CalDAV, CardDAV); alarms, clock and timers; an authenticator for 2FA codes
-  and wallet passes. Each waits only for building. No Waydroid and no Android compatibility layer, ever: apps
+  shell, which also covers banks, ride-hailing and shops on the web); wallet passes. Each waits only for building. No Waydroid and no Android compatibility layer, ever: apps
   that require Google Play Integrity (banking, payments, government) come to open phones through years of
   pressure on the companies and regulators, never by giving in to Android. Keep a record of which apps lock
   open phones out, so that pressure is concrete.
@@ -27,12 +59,10 @@ Things we want but have not built, newest first. Each says why it waits.
   prepare) or a kernel with it.
 - **Voice self-training:** a GPU on the home server to make the nightly training and the 4B model fast.
 - **Alfred:** duck the music while Alfred speaks; deleting a photo from Gallery (it has no delete-with-undo yet).
-- **Keyboard** (suggestion bar, swipe typing, autocorrect, enlarged key above the thumb): squeekboard 1.43.1
-  can't do any of them. Stevia 0.55 (hunspell or presage completion) refuses to start under Sway because it
-  requires phoc's zphoc_device_state_v1 (pos-wayland.c, pos_wayland_has_wl_protcols); a three-line patch making
-  it optional, upstreamed, would open that route. Cursor movement is done: drag the keyboard bar sideways.
-  Swipe typing: the only off-the-shelf route is wvkbd -O | swipeGuess | completelyTypeWord (all in pmOS), which
-  is basic and loses input-method show/hide and our squeekboard theme.
+- **Keyboard** (iOS look and behaviour, glide, autocorrect, completion and password fields are done): still missing a blue
+  return key that names the action, accent long-press, next-word prediction and the previous word as context for glides (to/too,
+  of/off), showing the keyboard when a field that already has focus is tapped (--auto only fires on text-input-v3 enable), the
+  input method staying inactive after wvkbd restarts until the field is refocused (wtype fills in), and sending session/wvkbd.patch upstream.
 - **Microphone after a bad boot:** on boots where SLIMbus logs "QMI wait timeout" every microphone records
   silence until a reboot (not every time: the 2 Dec 02:37 boot logged it and the mics worked). Alfred and Train my voice
   now notice all-zero recordings and say a restart fixes it; recovering without a reboot needs the kernel fix.
@@ -41,4 +71,12 @@ Things we want but have not built, newest first. Each says why it waits.
 - **Podcasts:** removing ads and sponsor reads that are spliced into the audio: MinusPod or Podly on the home
   server (Whisper transcript + the home llama-server marks the ads), the phone subscribes to its cleaned feed URL;
   downloading episodes for offline listening; a grid of show artwork as in the mockup.
+- **Videos** (4 Dec 2026, left out of v1 to ship sooner; design in docs/VIDEOS.md): offline copies (Keep offline /
+  Delete download, keep_video_offline) and summarise_video (captions summarised by the home brain into ~/Notes/Videos);
+  a live frame that follows the scrub; captions overlay; jumping to a topic and asking about a video from captions;
+  PeerTube channels; NewPipe / OPML import; channel groups; auto-download Up next on Wi-Fi while charging;
+  "Share to Up next" from Texts and Notes; media keys; live streams.
+- **Hardware video decode** (4 Dec 2026): Venus is unusable on this kernel (v4l2vp9dec hangs, v4l2h264dec fails with a
+  poll error), so Videos decodes VP9 in software (avdec_vp9, about 4x faster than real time at 720p30). Needs a
+  kernel or driver fix; then drop the NONE ranks in videos.py.
 - **Notes:** making, renaming and moving folders on the phone (today they come from Alfred or the file system).

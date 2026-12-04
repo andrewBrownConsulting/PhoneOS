@@ -9,7 +9,7 @@ import time
 APPS = ("Camera", "Gallery", "Notes", "Wifi", "Headphones", "Music", "Alfred", "Settings")
 SHARE = "/usr/local/share/phoneos-v2/"
 LOG = "/home/user/.local/state/phoneos-v2.log"
-SYSTEM = ("sway", "squeekboard", "pipewire", "pipewire-pulse", "wireplumber", "llama-server", "whisper-server")
+SYSTEM = ("sway", "wvkbd-phoneos", "pipewire", "pipewire-pulse", "wireplumber", "llama-server", "whisper-server")
 SUPPLY = "/sys/class/power_supply/"
 TICK = os.sysconf("SC_CLK_TCK")
 

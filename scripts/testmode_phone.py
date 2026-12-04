@@ -52,7 +52,7 @@ def lines():
 
 
 def app_name(app):
-    return app.lower(), app.lower().capitalize()
+    return app.lower(), app if app[:1].isupper() else app.capitalize()
 
 
 def bus():

@@ -1,6 +1,6 @@
 # Videos for PhoneOS V2: final design
 
-Mockups: https://claude.ai/artifact/EK3vRGxEvByeD3KESXCjRv#page-2ba6d2a15d12 (Videos page). Status (4 Dec 2026): designed, owner decisions pending, not built.
+Mockups: https://claude.ai/artifact/EK3vRGxEvByeD3KESXCjRv#page-2ba6d2a15d12 (Videos page). Status: built (4 Dec 2026), v1; v1.1 and later items are in docs/WISHLIST.md.
 
 ## Summary (10 lines)
 1. `apps/videos.py` (`org.phoneos.Videos`) is a separate app next to Podcasts, built from the podcast-sibling design (judge totals 91, against 90 for pad-native and 88 for intent-first). It shares its helpers with Podcasts through `phoneos.py`.
@@ -8,7 +8,7 @@ Mockups: https://claude.ai/artifact/EK3vRGxEvByeD3KESXCjRv#page-2ba6d2a15d12 (Vi
 3. Engine: yt-dlp runs as a subprocess, one call at a time. One `-j --sponsorblock-mark` call returns both stream URLs, the chapters and the sponsor segments. Subscriptions are polled from the long-form-only `UULF` Atom feeds, so Shorts never arrive.
 4. Player: two `uridecodebin3` branches (VP9 video, Opus audio through scaletempo) feed `gtk4paintablesink`. When the app loses focus it rebuilds with audio only, so playback carries on in the background and the video decoder is still freed.
 5. Grafted in from the other designs: a left swipe within 5 s undoes a sponsor skip; theatre view rotated inside the band, which keeps the status bar and the Pad; a scrub overlay; on lists, only the first sideways step of a touch counts; the Shorts cross-check; a Continue section; a rate-limited state.
-6. Hold stays "sleep", as in Podcasts. Theatre is the top row of the sheet and stays on until you turn it off, so it costs one action once, not on every video.
+6. A swipe down on the player toggles full screen, the one screen that hides the bar and the Pad (Andy, 4 Dec 2026); hold opens the sheet, where sleep and theatre live. Theatre is the top row of the sheet and stays on until you turn it off.
 7. Alfred gets 8 tools, merged on purpose. Today's 44 tools already take 10.7 KB of JSON in a slot of roughly 4k tokens.
 8. v1 is about 690 lines in videos.py, plus a net-zero move of helpers into `phoneos.py`. Offline copies and caption summaries (written to `~/Notes/Videos`) come in v1.1, about 160 lines.
 9. The first job on the phone, before any UI: check that Venus decodes VP9 and that gtk4paintablesink renders. A failure there changes the format choice.
@@ -141,6 +141,11 @@ Prefetch hides both the 2.5 s resolve and the 403 that GStreamer gets on fresh U
 - The status bar and the Pad do not change. Turn the phone anticlockwise to watch.
 - Pad gestures and hints stay in screen coordinates, so the arrows point the true physical way. pad.py does not change.
 
+**D2b. full screen** (Andy, 4 Dec 2026: Videos full screen hides the bar and the Pad)
+- A Pad swipe down (or Alfred's `fullscreen_on`) makes the window Sway fullscreen, which covers the status bar and the Pad; the theatre widget fills the display, rotated to landscape.
+- With the Pad hidden, the video takes touches: any touch shows the title, time, clock and progress line for 3 s (always while paused), a tap plays or pauses, and a swipe in any direction leaves full screen. Any power-key press also leaves it (buttons.py sends the `pad` action `windowed`), so Alfred's summon is visible.
+- It also leaves on focus loss, the end of the video, an error, audio only or any page change.
+
 **D3. end card**
 - The last frame, dimmed to 40%.
 - "Finished" 20 bold.
@@ -192,7 +197,7 @@ Prefetch hides both the 2.5 s resolve and the 403 that GStreamer gets on fresh U
 pad-state:
 ```
 {"tap":"media-playback-pause-symbolic","left":"media-skip-backward-symbolic","right":"media-skip-forward-symbolic",
- "down":"view-list-symbolic","hold":"night-light-symbolic","slide":"slow","label":"","class":""}
+ "down":"view-fullscreen-symbolic","hold":"view-list-symbolic","slide":"slow","label":"","class":""}
 ```
 - With no chapters, the arrows are `media-seek-backward/forward-symbolic`.
 - When paused, tap is `media-playback-start-symbolic`.
@@ -203,8 +208,8 @@ pad-state:
 | tap | Play / pause. On an error state: retry. |
 | left / right | Previous or next chapter. Previous restarts the current chapter if more than 3 s in. With no chapters, −15 / +30 s. Within 5 s of an auto-skip, left undoes it: seek to the segment start and add the segment to `skipkeep`. |
 | slide / slide-end | Scrub, with Podcasts' scale: the Pad's width covers min(duration, 600 s) from the scrub start. The overlay and the label "12:03 / 31:00" show the target. It seeks once on release, and a flick on release is ignored. A live frame that follows the thumb comes later (perf risk on Venus). |
-| down | Opens the sheet. |
-| hold | Cycles sleep off / 15 / 30 / 60 / end, as in Podcasts. |
+| down | Full screen (D2b). |
+| hold | Opens the sheet (sleep, speed, theatre, chapters…). |
 | back | To the page it came from. Playback carries on as audio (§7). |
 
 **now, end card:** pad-state `{"tap":"media-skip-forward-symbolic","left":"media-skip-backward-symbolic","down":"view-list-symbolic","label":"Finished"}`.
@@ -223,8 +228,8 @@ pad-state:
 | Unsubscribe | channel → last row |
 | Chapters | left / right, or the sheet |
 | Scrub | slide |
-| Speed, audio only, theatre | sheet |
-| Sleep | hold, or the sheet |
+| Speed, audio only, theatre, sleep | hold opens the sheet |
+| Full screen | down; leave with a touch swipe or the power key |
 | Sponsor undo | left within 5 s, or tap the segment in the sheet |
 | Replay | sheet, or left on the end card |
 | Next video | tap on the end card |
@@ -240,9 +245,9 @@ I checked the 44 existing tool names (camera, gallery, headphones, home, music, 
      "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "What to search for"}, "max_minutes": {"type": "integer", "description": "Longest length wanted, in minutes"}}, "required": ["query"]}},
     {"name": "play_video", "open": true, "description": "Play a video: a YouTube link, words from its title, or a followed channel's newest. Leave it out to resume, else start Up next.",
      "parameters": {"type": "object", "properties": {"video": {"type": "string", "description": "A link, title words, or a channel name"}}, "required": []}},
-    {"name": "control_video", "description": "Control the playing video: pause, resume, skip seconds, speed, sleep timer, theatre view or audio only.",
+    {"name": "control_video", "description": "Control the playing video: pause, resume, skip seconds, speed, sleep timer, theatre view, full screen or audio only.",
      "parameters": {"type": "object", "properties": {
-       "action": {"type": "string", "enum": ["pause", "resume", "skip", "speed", "sleep", "theatre_on", "theatre_off", "audio_only", "picture"]},
+       "action": {"type": "string", "enum": ["pause", "resume", "skip", "speed", "sleep", "theatre_on", "theatre_off", "fullscreen_on", "fullscreen_off", "audio_only", "picture"]},
        "amount": {"type": "number", "description": "Seconds for skip (negative goes back), speed such as 1.5, minutes for sleep (0 at the end of the video, -1 cancels)"}}, "required": ["action"]}},
     {"name": "video_chapter", "description": "Jump to a chapter of the playing video by title words or number, or next, previous, start; or list to read them out.",
      "parameters": {"type": "object", "properties": {"chapter": {"type": "string", "description": "Chapter words, a number, next, previous, start, or list"}}, "required": ["chapter"]}},
@@ -317,9 +322,8 @@ uridecodebin3 uri={A} ! queue ! audioconvert ! scaletempo ! audioconvert ! audio
 - error → 403 retry, else `failed`.
 
 **Hardware decode:**
-- Set `os.environ.setdefault("GST_PLUGIN_FEATURE_RANK","v4l2vp9dec:MAX,v4l2h264dec:MAX")` before `Gst.init`.
-- UNVERIFIED: whether Venus (`/dev/video12`) has `v4l2vp9dec`, which decoder actually gets picked, and DMABuf import into gtk4paintablesink.
-- Check on the phone with `gst-inspect-1.0 v4l2vp9dec`, `GST_DEBUG=decodebin3:4`, and `top` while playing.
+- Measured on the phone (4 Dec 2026): `v4l2vp9dec` hangs forever on a 720p VP9 clip and `v4l2h264dec` fails with a poll error, so Venus is unusable on this kernel. Software `avdec_vp9` decodes 10 s of 720p30 in 1.5 s (about 390% CPU over that time), fast enough.
+- So `GST_PLUGIN_FEATURE_RANK` sets `v4l2vp9dec:NONE,v4l2h264dec:NONE` before `Gst.init`, and decoding is software. Hardware decode waits for a Venus fix (wishlist).
 - Fallbacks, in order:
   1. software `vp9dec` at 720p (A75 cores; UNVERIFIED at 2x);
   2. `height<=480`;
@@ -333,7 +337,9 @@ uridecodebin3 uri={A} ! queue ! audioconvert ! scaletempo ! audioconvert ! audio
 
 **Other players:** starting a video calls `pause_music` and `pause_podcast` over org.gtk.Actions. Podcasts and Music call `pause_video` in return (control_video action pause), about 3 lines each.
 
-**Full screen:** Sway fullscreen and `output transform` are not used. In the vm, fullscreen covered the status bar and the Pad, and a transform breaks `U` and `SCREEN`, which are read once. Theatre (D2) is the large view.
+**Full screen:** Sway fullscreen of the Videos window (D2b), with the theatre widget's rotation; `output transform` is not used, because it breaks `U` and `SCREEN`, which are read once.
+
+**Buffering (4 Dec 2026).** googlevideo throttles any request over 10 MiB to about 2x the bitrate (open-ended ranges, souphttpsrc's single GET, uridecodebin3 `download=true`), while bounded ranges of 10 MiB or less arrive at link speed. So `Buffer` in videos.py is a small HTTP server on 127.0.0.1 that the pipelines play from (`/v`, `/a`, sized by the URL's `clen`; direct URLs if it is missing, and for live). It serves 10 MiB chunk files in `~/.cache/phoneos/videos/ahead`, fetching a missing chunk at once and streaming it as it grows, and a fill thread keeps a rolling window of up to 60 min ahead of the lowest open read (at most 768 MiB per stream, only with 1 GiB free) and deletes chunks more than about 2 min (at least one chunk) behind it. A seek further back streams again. Only streams being read are filled, so background audio only fetches audio. Download-ahead runs only on Wi-Fi: `Gio.NetworkMonitor`'s `network-metered` (NetworkManager counts modem connections as metered) pauses and resumes it live; on mobile data only the chunk being played is fetched. A failed chunk returns its HTTP status (403 still re-resolves; chunk names include the video and `clen`, so a re-resolve keeps them). The folder is wiped at start, on another video and at the end. The progress line (and theatre's) shows the buffered part in grey. In the vm (Q10_srZ-pbs, 33 min, 120 MB): the whole video in about 10 s; a 2 h 6 min lecture held 26 video chunks (about 61 min, 311 MB) and rolled forward after a seek; with googlevideo blocked, playback and seeks inside the buffer carried on, a seek outside it failed with "Couldn't play: Bad Gateway" and retried once the network was back.
 
 ## 8. Scope and lines of code
 **Shared helpers.** Move `fetch, key, background, label, clock, length, day, stamp, sections, highlight/reveal, draw_bar` and the undo-row base from podcasts.py and music.py into `phoneos.py`. Net change ≤ 0.
@@ -384,8 +390,8 @@ Other v1 changes: `videos.tools.json` (~45 lines), `pause_video` calls in Podcas
 8. **Battery cost** of 720p VP9 streaming is UNVERIFIED.
 
 ## Decisions for the owner
-1. **Large view:** theatre inside the band, with the bar and the Pad kept, or a deliberate full-screen exception? **Recommend theatre only.**
-2. **Hold on the player:** sleep, as in Podcasts, or theatre? **Recommend sleep**, with theatre sticky in the sheet. Swap them if you find you toggle theatre often.
+1. **Large view:** decided (Andy, 4 Dec 2026): theatre inside the band, and full screen on a swipe down as a deliberate exception.
+2. **Hold on the player:** decided: the sheet (sleep is in it).
 3. **Ship order:** v0 (audio inside Podcasts, 1 day), or go straight to v1 (~690 lines)? **Recommend v1 directly**, but measure Venus first.
 4. **Summaries leave the phone for the home brain** (your own hardware). Acceptable? **Recommend yes, in v1.1.**
 5. **Background play by default when you leave the app** (shown in the bar)? **Recommend yes**, as Podcasts does.

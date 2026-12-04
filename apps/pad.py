@@ -1,9 +1,13 @@
 import json
 import math
 from pathlib import Path
+import re
+import signal
 import subprocess
+import threading
 import time
 
+from glide import Glide, Words
 from phoneos import SCREEN, U, band, log, open_app, style
 
 from gi.repository import Gio, GLib, Gtk, Pango
@@ -11,7 +15,7 @@ from gi.repository import Gio, GLib, Gtk, Pango
 STILL, MOVE, EDGE, NOTCH = 3 * U, 12 * U, 52 * U, 26 * U
 TUNING = Path.home() / ".config/phoneos/gestures.json"
 REPORT = Path.home() / ".cache/phoneos/last-gesture"
-TUNE = {"swipe_speed": 0.35, "decide": 30, "wheel_arm_ms": 250, "hold_ms": 400, "wheel_step": 30, "deadzone": 20}
+TUNE = {"flick_speed": 1.0, "swipe_speed": 0.35, "decide": 30, "wheel_arm_ms": 250, "hold_ms": 400, "wheel_step": 30, "deadzone": 20}
 DECAY, STOP_SPEED, TRAIL = 0.998, 0.05 * U, 0.1
 BAR = int(36 * U)
 CARET = 8 * U
@@ -21,6 +25,9 @@ TAP_WAIT_MS = 250
 WHEEL_FAST, SEGMENT = math.radians(360), 6 * U
 WHEEL_PAUSE, WHEEL_RAMP_S, WHEEL_MOST, WHEEL_DRAGS, SHARP, SMOOTH = 0.35, 5, 250, 6, math.radians(90), 0.35
 DEFAULT = {}
+WORDS = Path(__file__).with_name("words-en-gb.txt")
+LEARNED = Path.home() / ".local/share/phoneos/words.txt"
+ENDS = " .,?!;:"
 HINTS = ("up", "down", "left", "right", "tap", "hold")
 CSS = f"""
 .pad {{ background: #16161e; border: 1px solid #23232e; border-radius: {32 * U}px; margin: {8 * U}px; }}
@@ -54,8 +61,11 @@ window.floating {{ background: none; }}
 .rec .dot {{ background: #ef4444; min-width: {16 * U}px; min-height: {16 * U}px; }}
 .rec .ring {{ border-color: transparent; }}
 
-.keybar {{ background: #16161e; }}
-.handle {{ background: #3a3a48; border-radius: 999px; min-width: {36 * U}px; min-height: {4 * U}px; }}
+.keybar {{ background: #2b2b2d; }}
+.pick {{ color: #ffffff; font-size: {18 * U}px; border-radius: 8px; margin: {6 * U}px {4 * U}px; }}
+.pick.divided {{ background-image: linear-gradient(#48484a, #48484a); background-size: 1px 50%; background-position: left center; background-repeat: no-repeat; }}
+.pick.auto {{ background-color: #5a5a5e; }}
+.handle {{ background: #5a5a5e; border-radius: 999px; min-width: {36 * U}px; min-height: {4 * U}px; }}
 .text {{ color: #e8e8ee; font-size: {16 * U}px; margin: {8 * U}px {24 * U}px 0; }}
 .label {{ font-size: {28 * U}px; font-weight: 700; font-feature-settings: "tnum"; }}
 """
@@ -103,17 +113,16 @@ class Pad:
         shell.add_overlay(self.ring)
         self.win = band(shell, "bottom", SCREEN.height // 3)
         self.build_sheet()
-        handle = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["handle"])
-        self.keybar = band(Gtk.Box(css_classes=["keybar"], hexpand=True, vexpand=True), "bottom", BAR, "BOTTOM", False)
-        self.keybar.get_child().append(Gtk.Box(hexpand=True))
-        self.keybar.get_child().append(handle)
-        self.keybar.get_child().append(Gtk.Box(hexpand=True))
+        self.handle = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=["handle"])
+        self.picks = [Gtk.Label(visible=False, ellipsize=Pango.EllipsizeMode.END, css_classes=["pick"]) for i in range(3)]
+        self.keybar = band(Gtk.Box(css_classes=["keybar"], homogeneous=True, hexpand=True, vexpand=True), "bottom", BAR, "BOTTOM", False)
+        for widget in (self.handle, *self.picks):
+            self.keybar.get_child().append(widget)
         pull = Gtk.GestureDrag()
         pull.connect("drag-begin", self.grabbed)
         pull.connect("drag-update", self.slid)
         pull.connect("drag-end", self.pulled)
         self.keybar.add_controller(pull)
-        self.bus.signal_subscribe("sm.puri.OSK0", "org.freedesktop.DBus.Properties", "PropertiesChanged", "/sm/puri/OSK0", None, 0, self.keyboard)
         drag = Gtk.GestureDrag()
         drag.connect("drag-begin", self.begin)
         drag.connect("drag-update", self.update)
@@ -121,6 +130,11 @@ class Pad:
         overlay.add_controller(drag)
         self.group, self.timer, self.glider, self.filler, self.spinner, self.tapper = None, 0, 0, 0, 0, 0
         self.mode, self.turn, self.dial_turn, self.speed = None, 0.0, 0.0, 0.0
+        self.flick, self.decoder, self.words, self.slots, self.idle, self.memo = None, None, None, [None] * 3, 0, {}
+        self.before, self.surround, self.hint, self.purpose, self.shifted, self.typed_at, self.space_at, self.waiting, self.live = "", None, 0, 0, False, 0, 0, None, False
+        self.size = (SCREEN.width, SCREEN.height // 3 - BAR)
+        self.reset()
+        threading.Thread(target=self.load, daemon=True).start()
         self.tune()
         self.tuning = Gio.File.new_for_path(str(TUNING)).monitor_file(Gio.FileMonitorFlags.NONE, None)
         self.tuning.connect("changed", self.tune)
@@ -131,12 +145,250 @@ class Pad:
         self.bus.signal_subscribe("org.phoneos.Alfred", "org.gtk.Actions", "Changed", "/org/phoneos/Alfred", None, 0, self.summoned)
         self.follow(focused())
 
-    def keyboard(self, *signal):
-        shown = signal[-1].unpack()[1].get("Visible")
-        if shown is not None:
-            log(f"keyboard {shown}")
-            self.win.set_visible(not shown)
-            self.keybar.set_visible(shown)
+    def load(self):
+        words = WORDS.read_text().split()
+        self.words = Words(words, LEARNED.read_text().split() if LEARNED.exists() else ())
+        self.decoder = Glide(words, *self.size)
+
+    def start_keyboard(self):
+        subprocess.run(["pkill", "-x", "wvkbd-phoneos"])
+        while not subprocess.run(["pgrep", "-x", "wvkbd-phoneos"], capture_output=True).returncode:
+            time.sleep(0.02)
+        kb, flick = SCREEN.height // 3 - BAR, TUNE["flick_speed"]
+        self.board = Gio.Subprocess.new(["wvkbd-phoneos", "--auto", "--hidden", "-O", "--print-visibility", "--flick-hide", str(int(40 * U)), str(flick * U),
+                                         "-H", str(kb), "-L", str(kb)], Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+        self.flick, self.shifted = flick, False
+        self.listen(Gio.DataInputStream.new(self.board.get_stdout_pipe()), self.typed)
+
+    def say(self, command):
+        self.board.get_stdin_pipe().write_all(f"{command}\n".encode(), None)
+
+    def replace(self, old, new, after=None):
+        self.typed_at = time.monotonic()
+        if after:
+            self.waiting = (after, f"r{len(old.encode())}\t{new}")
+            GLib.timeout_add(150, self.flush, self.waiting)
+        else:
+            self.say(f"r{len(old.encode())}\t{new}")
+
+    def flush(self, waiting):
+        if self.waiting is waiting:
+            self.waiting = None
+            self.typed_at = time.monotonic()
+            self.say(waiting[1])
+        return False
+
+    def listen(self, stream, handle):
+        def got(stream, result):
+            line, _ = stream.read_line_finish_utf8(result)
+            if line is not None:
+                handle(line)
+                self.listen(stream, handle)
+
+        stream.read_line_async(GLib.PRIORITY_DEFAULT, None, got)
+
+    def reset(self):
+        self.points, self.glided, self.fixed, self.undo, self.exempt = [], None, None, None, None
+
+    def smart(self):
+        return self.live and self.purpose in (0, 1, 7) and not self.hint & 192
+
+    def word(self):
+        return re.search(r"[A-Za-z'’]*$", self.before).group().lstrip("'’")
+
+    def typed(self, line):
+        line, _, raw = line.partition("\x10")
+        head, rest = line[:1], line[1:]
+        if line in ("\x0e", "\x0f"):
+            return self.keyboard(line == "\x0e")
+        if head in ("\x11", "\x12"):
+            self.live = True
+        if head == "\x11":
+            if self.waiting and rest.endswith(self.waiting[0]):
+                self.flush(self.waiting)
+            self.surround = rest
+            return GLib.timeout_add(150, self.adopt)
+        if head == "\x12":
+            log(f"content {rest}")
+            self.hint, self.purpose = map(int, rest.split())
+            self.capitals()
+            return self.later()
+        self.typed_at = time.monotonic()
+        nums = [*map(int, raw.split())]
+        if nums:
+            self.size = tuple(nums[:2])
+        if head in ("\x13", "\x17"):
+            self.before = re.sub(r"\S*\s*$", "", self.before) if head == "\x17" else self.before
+            self.reset()
+        elif line[:1].isalpha() and sum(map(str.isalpha, line)) > 1 and len(nums) > 5:
+            self.guessed(line, nums)
+        elif line == "\b":
+            self.deleted()
+        else:
+            for c in line or "\n":
+                self.key(c, nums[2:4])
+        self.later()
+
+    def adopt(self):
+        if self.surround is not None and time.monotonic() - self.typed_at >= 0.149:
+            if not (self.before.endswith(self.surround) if len(self.surround.encode()) > 76 else self.before == self.surround):
+                self.before = self.surround
+                self.reset()
+            self.surround = None
+            self.capitals()
+            self.later()
+        return False
+
+    def key(self, c, point):
+        word, before, now = self.word(), self.before, time.monotonic()
+        self.glided, self.fixed, self.undo, self.shifted = None, None, None, False
+        if c == " " and self.smart() and before.endswith(" ") and now - self.space_at < 0.6 and before[-2:-1].isalnum():
+            self.replace("  ", ". ", " ")
+            self.before, now = before[:-1] + ". ", 0
+        elif c in ENDS and word and (fix := self.fix(word)) and fix != word:
+            self.replace(word + c, fix + c, c)
+            log(f"correct {word} {fix}")
+            self.before, self.fixed = before[:-len(word)] + fix + c, (word, fix, c)
+        elif c in "'\"" and self.smart():
+            curly = ("‘’" if c == "'" else "“”")[re.search(r"[^\s(\[{“‘]$", before) is not None]
+            self.replace(c, curly, c)
+            self.before = before + curly
+        else:
+            self.before = "" if c == "\n" else before + c
+        if c == " ":
+            self.space_at = now
+        self.points = self.points + [point] if c.isalpha() or c == "'" else []
+        if c in ENDS or c == "\n":
+            self.exempt = None
+            self.capitals()
+
+    def deleted(self):
+        before, fixed, glided = self.before, self.fixed, self.glided
+        self.reset()
+        self.before = before[:-1]
+        if glided and before.endswith(glided[0]):
+            self.replace(glided[0][:-1], "")
+            self.before = before[:-len(glided[0])]
+        elif fixed and before.endswith(fixed[1] + fixed[2]):
+            self.undo, self.exempt = fixed, fixed[1]
+        self.capitals()
+
+    def capitals(self):
+        want = self.smart() and (not self.before.strip() or re.search(r"[.!?][\"')\]]?\s+$", self.before)) is not None
+        if want != self.shifted:
+            self.say("s1" if want else "s0")
+            self.shifted = want
+
+    def fit(self, word, typed):
+        return word[0].upper() + word[1:] if typed[:1].isupper() else word
+
+    def fix(self, word):
+        token, prefix = re.search(r"\S*$", self.before).group(), self.before[:-len(word)]
+        if not self.words or not self.smart() or word == self.exempt or re.search(r"[\d@/.:_]", token) or sum(map(str.isupper, word)) > 1:
+            return None
+        if word[0].isupper() and prefix.strip() and not re.search(r"[.!?][\"')\]]?\s+$", prefix):
+            return None
+        points = self.points if len(self.points) == len(word) and all(self.points) else ()
+        memo = (word, tuple(map(tuple, points)))
+        if memo not in self.memo:
+            start = time.monotonic()
+            self.memo = self.memo if len(self.memo) < 50 else {}
+            self.memo[memo] = self.words.correct(word, points, self.size)
+            log(f"correct {word} {self.memo[memo]} {(time.monotonic() - start) * 1000:.1f} ms")
+        return self.memo[memo] and self.fit(self.memo[memo], word)
+
+    def guessed(self, letters, nums):
+        first = letters[0]
+        if not self.smart() or not self.decoder:
+            return self.key(first, nums[2:4])
+        start = time.monotonic()
+        words = self.decoder.guess(nums[0], nums[1], [*zip(nums[2::2], nums[3::2])])
+        log(f"glide {letters} {(time.monotonic() - start) * 1000:.1f} ms")
+        log(f"guess {' '.join(words)}")
+        self.reset()
+        self.shifted = False
+        if not words:
+            self.before += first
+            return
+        space = " " if self.before[-1:].strip() and self.before[-1] not in "([{\"'“‘" else ""
+        words = [w.replace("'", "’") for w in words]
+        word = self.fit(words[0], first)
+        self.replace(first, space + word, first)
+        self.before += space + word
+        self.glided = (word, [self.fit(w, first) for w in words])
+
+    def later(self):
+        if not self.idle:
+            self.idle = GLib.idle_add(self.refresh)
+
+    def refresh(self):
+        self.idle, slots, auto, word = 0, [None] * 3, False, self.word()
+        if not self.smart() or not self.words:
+            pass
+        elif self.glided:
+            words = self.glided[1]
+            slots = [(w, ("glide", w)) if w else None for w in ((words + ["", ""])[i] for i in (1, 0, 2))]
+        elif self.undo:
+            original, fix, _ = self.undo
+            slots = [(f"\u201c{original}\u201d", ("original", fix, original)), (fix, None), *[(w, ("replace", fix, w)) for w in self.words.completions(fix, 1)][:1]]
+        elif len(word) > 1:
+            fix = self.fix(word)
+            auto = bool(fix and fix != word)
+            extra = [self.fit(w, word) for w in self.words.completions(word, 3) if not auto or w.lower() != fix.lower()]
+            slots = [(f"\u201c{word}\u201d", ("keep", word)), *[(w, ("replace", word, w)) for w in [fix] * auto + extra][:2]]
+        self.slots = (slots + [None] * 3)[:3]
+        for i, (pick, slot) in enumerate(zip(self.picks, self.slots)):
+            pick.set_label(slot[0] if slot else "")
+            pick.set_visible(any(self.slots))
+            pick.set_css_classes(["pick", *["divided"] * (i > 0 and not auto), *["auto"] * (auto and i == 1)])
+        self.handle.set_visible(not any(self.slots))
+        return False
+
+    def pick(self, x):
+        slot = self.slots[min(int(x * 3 / self.keybar.get_width()), 2)]
+        if not slot or not slot[1]:
+            return
+        kind, *args = slot[1]
+        log(f"pick {kind} {args[-1]}")
+        if kind == "keep":
+            self.learn(args[0][0].lower() + args[0][1:] if args[0][1:].islower() else args[0])
+            self.replace("", " ")
+            self.before += " "
+            self.reset()
+        elif kind == "glide":
+            old = self.glided[0]
+            self.replace(old, args[0])
+            self.before = self.before[:-len(old)] + args[0]
+            self.glided = (args[0], self.glided[1])
+        else:
+            old, new = args[0], args[1] if kind == "original" else self.fit(args[1], args[0]) + " "
+            if kind == "original":
+                self.learn(new[0].lower() + new[1:] if new[1:].islower() else new)
+            self.replace(old, new)
+            self.before = self.before[:-len(old)] + new
+            self.reset()
+            self.exempt = new if kind == "original" else None
+        self.capitals()
+        self.later()
+
+    def learn(self, word):
+        if self.words and not self.words.known(word):
+            self.words.learn(word)
+            LEARNED.parent.mkdir(parents=True, exist_ok=True)
+            with LEARNED.open("a") as f:
+                f.write(word + "\n")
+
+    def keyboard(self, shown):
+        log(f"keyboard {shown}")
+        self.win.set_visible(not shown)
+        self.keybar.set_visible(shown)
+        self.before, self.surround, self.shifted, self.live = "", None, False, False
+        self.reset()
+        if shown:
+            self.capitals()
+        else:
+            self.hint = self.purpose = 0
+        self.later()
 
     def place(self, overlay, widget, box):
         if widget is not self.below:
@@ -147,8 +399,8 @@ class Pad:
         box.x, box.y, box.width, box.height = int(16 * U), top, width, max(min(height, overlay.get_height() - top), 0)
         return True
 
-    def grabbed(self, *_):
-        self.pull_at, self.caret_x = time.monotonic(), None
+    def grabbed(self, gesture, x, y):
+        self.pull_at, self.caret_x, self.grab_x = time.monotonic(), None, x
 
     def slid(self, gesture, dx, dy):
         if self.caret_x is None:
@@ -158,13 +410,18 @@ class Pad:
         steps = int((dx - self.caret_x) / CARET)
         if steps:
             self.caret_x += steps * CARET
+            self.reset()
+            self.typed_at = time.monotonic()
+            self.later()
             self.send(f"cursor:{steps}")
 
     def pulled(self, gesture, dx, dy):
+        if any(self.slots) and math.hypot(dx, dy) < MOVE:
+            return self.pick(self.grab_x)
         if self.caret_x is not None or abs(dy) <= MOVE or abs(dy) <= abs(dx):
             return
         log("keyboard dismissed")
-        self.bus.call("sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "SetVisible", GLib.Variant("(b)", (False,)), None, 0, -1, None, None)
+        self.board.send_signal(signal.SIGUSR1)
         quick = -dy / max((time.monotonic() - self.pull_at) * 1000, 1) / U > TUNE["swipe_speed"]
         if dy < 0 and (quick or -dy > SCREEN.height / 3):
             self.send("home" if -dy > SCREEN.height / 3 else "back")
@@ -558,6 +815,11 @@ class Pad:
             TUNE.update(json.loads(TUNING.read_text()))
         except (OSError, ValueError):
             pass
+        if self.flick is None:
+            self.start_keyboard()
+        elif self.flick != TUNE["flick_speed"]:
+            self.flick = TUNE["flick_speed"]
+            self.say(f"f{int(40 * U)} {self.flick * U}")
 
     def swipe(self, dx, dy):
         way = direction(dx, dy)
