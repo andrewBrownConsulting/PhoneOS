@@ -59,7 +59,7 @@ function send(name, line) {
 async function flush(name, q) {
   if (q.busy || !q.lines.length) return;
   q.busy = true;
-  const body = q.lines.splice(0).join("\n");
+  const body = q.lines.splice(0).join("\\n");
   try { await fetch("/input/" + name, { method: "POST", body }); } catch {}
   q.busy = false;
   flush(name, q);
