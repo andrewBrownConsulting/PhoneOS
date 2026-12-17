@@ -33,6 +33,8 @@ h1 { font-size: 16px; font-weight: 600; margin: 0 0 12px; }
 #grid { display: flex; flex-wrap: wrap; gap: 16px; }
 figure { margin: 0; display: flex; flex-direction: column; gap: 6px; align-items: center; }
 img { height: min(78vh, 760px); aspect-ratio: 1080 / 2280; border-radius: 18px; border: 2px solid #2a2a33; background: #000; touch-action: none; cursor: pointer; -webkit-user-drag: none; user-select: none; }
+.screen { position: relative; }
+.screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 18px; }
 .keys { display: flex; gap: 8px; }
 button { background: #20202c; color: #e8e8ee; border: 1px solid #2a2a38; border-radius: 12px; font: inherit; padding: 8px 14px; min-height: 40px; cursor: pointer; }
 button:active { background: #2a2a38; }
@@ -62,12 +64,46 @@ async function flush(name, q) {
   q.busy = false;
   flush(name, q);
 }
-function live(name, img) {
-  let down = false;
+function live(name, img, canvas) {
+  let down = false, points = [], strokes = [];
+  const ctx = canvas.getContext("2d");
+  const mark = ev => { const r = img.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top, t: performance.now() }; };
+  function paint() {
+    const r = img.getBoundingClientRect(), dpr = devicePixelRatio || 1, now = performance.now();
+    if (canvas.width !== Math.round(r.width * dpr)) { canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, r.width, r.height);
+    strokes = strokes.filter(s => now - s.end < 900);
+    for (const s of [...strokes, ...(down ? [{ pts: points, end: now }] : [])]) {
+      const alpha = down && s.pts === points ? 1 : 1 - (now - s.end) / 900;
+      const pts = s.pts;
+      if (!pts.length) continue;
+      ctx.lineCap = ctx.lineJoin = "round";
+      ctx.strokeStyle = `rgba(234,179,8,${0.85 * alpha})`;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+      ctx.stroke();
+      const last = pts[pts.length - 1], first = pts[0];
+      ctx.fillStyle = `rgba(255,255,255,${0.35 * alpha})`;
+      ctx.beginPath(); ctx.arc(first.x, first.y, 10, 0, 7); ctx.fill();
+      ctx.fillStyle = `rgba(234,179,8,${alpha})`;
+      ctx.beginPath(); ctx.arc(last.x, last.y, down && s.pts === points ? 16 : 9, 0, 7); ctx.fill();
+      if (s.label) { ctx.font = "600 14px system-ui"; ctx.fillStyle = `rgba(255,255,255,${alpha})`; ctx.fillText(s.label, Math.min(last.x + 14, r.width - 90), Math.max(last.y - 14, 20)); }
+    }
+    requestAnimationFrame(paint);
+  }
+  requestAnimationFrame(paint);
+  const describe = pts => {
+    const a = pts[0], b = pts[pts.length - 1], dx = b.x - a.x, dy = b.y - a.y, ms = b.t - a.t, d = Math.hypot(dx, dy), u = img.getBoundingClientRect().width / 400;
+    if (d < 12 * u) return ms > 400 ? `hold ${Math.round(ms)} ms` : "tap";
+    const way = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
+    return `${way} ${(d / u / Math.max(ms, 1)).toFixed(2)} u/ms`;
+  };
   const at = ev => { const r = img.getBoundingClientRect(); return `${((ev.clientX - r.left) / r.width * 1080).toFixed(1)} ${((ev.clientY - r.top) / r.height * 2280).toFixed(1)}`; };
-  img.addEventListener("pointerdown", ev => { ev.preventDefault(); img.setPointerCapture(ev.pointerId); down = true; send(name, "d " + at(ev)); });
-  img.addEventListener("pointermove", ev => { if (down) send(name, "m " + at(ev)); });
-  const up = () => { if (down) send(name, "u"); down = false; };
+  img.addEventListener("pointerdown", ev => { ev.preventDefault(); img.setPointerCapture(ev.pointerId); down = true; points = [mark(ev)]; send(name, "d " + at(ev)); });
+  img.addEventListener("pointermove", ev => { if (down) { points.push(mark(ev)); send(name, "m " + at(ev)); } });
+  const up = ev => { if (down) { send(name, "u"); points.push(mark(ev)); strokes.push({ pts: points, end: performance.now(), label: describe(points) }); } down = false; };
   img.addEventListener("pointerup", up);
   img.addEventListener("pointercancel", up);
   img.addEventListener("dragstart", ev => ev.preventDefault());
@@ -96,8 +132,12 @@ async function refresh() {
       b.addEventListener("pointerdown", () => b.dataset.on = 1);
       keys.append(b);
     }
-    live(name, img);
-    fig.append(img, keys, cap);
+    const screen = document.createElement("div");
+    screen.className = "screen";
+    const trail = document.createElement("canvas");
+    screen.append(img, trail);
+    live(name, img, trail);
+    fig.append(screen, keys, cap);
     grid.append(fig);
     shown.set(name, fig);
     tick(name, img);
