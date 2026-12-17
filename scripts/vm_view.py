@@ -2,6 +2,8 @@
 import http.server
 import json
 import os
+import re
+import subprocess
 import socket
 import sys
 import tempfile
@@ -12,6 +14,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("VM_HOME", ROOT / "out" / "vm"))
 PORT = int(os.environ.get("VM_VIEW_PORT", "8799"))
+SSH = os.path.expanduser("~/LocalStorage/PhoneOS/scripts/ssh.sh")
+PASSWORD = os.environ.get("PHONEOS_PASSWORD", "147147")
+EVENT = re.compile(r"(d -?\d+(\.\d+)? -?\d+(\.\d+)?|m -?\d+(\.\d+)? -?\d+(\.\d+)?|u|k (power|volup|voldown) [01])")
+LIVE = {}
 
 LOCKS = {}
 LOCKS_GUARD = threading.Lock()
@@ -26,7 +32,10 @@ body { margin: 0; padding: 16px; background: #0b0b0f; color: #e8e8ee; font: 14px
 h1 { font-size: 16px; font-weight: 600; margin: 0 0 12px; }
 #grid { display: flex; flex-wrap: wrap; gap: 16px; }
 figure { margin: 0; display: flex; flex-direction: column; gap: 6px; align-items: center; }
-img { height: min(78vh, 760px); aspect-ratio: 1080 / 2280; border-radius: 18px; border: 2px solid #2a2a33; background: #000; }
+img { height: min(78vh, 760px); aspect-ratio: 1080 / 2280; border-radius: 18px; border: 2px solid #2a2a33; background: #000; touch-action: none; cursor: pointer; -webkit-user-drag: none; user-select: none; }
+.keys { display: flex; gap: 8px; }
+button { background: #20202c; color: #e8e8ee; border: 1px solid #2a2a38; border-radius: 12px; font: inherit; padding: 8px 14px; min-height: 40px; cursor: pointer; }
+button:active { background: #2a2a38; }
 figcaption { color: #9a9aa8; }
 .empty { color: #9a9aa8; }
 </style>
@@ -38,9 +47,34 @@ const shown = new Map();
 async function names() {
   try { return await (await fetch("/list")).json(); } catch { return []; }
 }
+const queues = new Map();
+function send(name, line) {
+  const q = queues.get(name) || { lines: [], busy: false };
+  queues.set(name, q);
+  q.lines.push(line);
+  flush(name, q);
+}
+async function flush(name, q) {
+  if (q.busy || !q.lines.length) return;
+  q.busy = true;
+  const body = q.lines.splice(0).join("\n");
+  try { await fetch("/input/" + name, { method: "POST", body }); } catch {}
+  q.busy = false;
+  flush(name, q);
+}
+function live(name, img) {
+  let down = false;
+  const at = ev => { const r = img.getBoundingClientRect(); return `${((ev.clientX - r.left) / r.width * 1080).toFixed(1)} ${((ev.clientY - r.top) / r.height * 2280).toFixed(1)}`; };
+  img.addEventListener("pointerdown", ev => { ev.preventDefault(); img.setPointerCapture(ev.pointerId); down = true; send(name, "d " + at(ev)); });
+  img.addEventListener("pointermove", ev => { if (down) send(name, "m " + at(ev)); });
+  const up = () => { if (down) send(name, "u"); down = false; };
+  img.addEventListener("pointerup", up);
+  img.addEventListener("pointercancel", up);
+  img.addEventListener("dragstart", ev => ev.preventDefault());
+}
 function tick(name, img) {
   const next = new Image();
-  next.onload = () => { img.src = next.src; setTimeout(() => tick(name, img), 250); };
+  next.onload = () => { img.src = next.src; setTimeout(() => tick(name, img), 40); };
   next.onerror = () => setTimeout(() => tick(name, img), 1000);
   next.src = "/shot/" + name + "?" + Date.now();
 }
@@ -52,7 +86,18 @@ async function refresh() {
     const img = document.createElement("img");
     const cap = document.createElement("figcaption");
     cap.textContent = name;
-    fig.append(img, cap);
+    const keys = document.createElement("div");
+    keys.className = "keys";
+    for (const [key, label] of [["power", "Power"], ["voldown", "Vol -"], ["volup", "Vol +"]]) {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.onpointerdown = () => send(name, `k ${key} 1`);
+      b.onpointerup = b.onpointerleave = () => { if (b.dataset.on) send(name, `k ${key} 0`); delete b.dataset.on; };
+      b.addEventListener("pointerdown", () => b.dataset.on = 1);
+      keys.append(b);
+    }
+    live(name, img);
+    fig.append(img, keys, cap);
     grid.append(fig);
     shown.set(name, fig);
     tick(name, img);
@@ -107,6 +152,31 @@ def screenshot(name):
         return out.read_bytes()
 
 
+class Live:
+    def __init__(self, name):
+        port = (HOME / name / "port").read_text().strip()
+        env = {**os.environ, "PHONEOS_HOST": "127.0.0.1", "PHONEOS_PORT": port}
+        source = (ROOT / "scripts" / "vm_live.py").read_bytes()
+        subprocess.run([SSH, "cat >/tmp/vm_live.py"], input=source, env=env, check=True, timeout=20)
+        self.proc = subprocess.Popen([SSH, "sudo -S -p '' python3 -I -u /tmp/vm_live.py"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env=env)
+        self.proc.stdin.write((PASSWORD + "\n").encode())
+        self.proc.stdin.flush()
+        self.lock = threading.Lock()
+
+    def send(self, lines):
+        with self.lock:
+            self.proc.stdin.write(("\n".join(lines) + "\n").encode())
+            self.proc.stdin.flush()
+
+
+def live(name):
+    with LOCKS_GUARD:
+        current = LIVE.get(name)
+        if current is None or current.proc.poll() is not None:
+            current = LIVE[name] = Live(name)
+        return current
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -136,6 +206,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send(503, "text/plain", str(error).encode())
         else:
             self.send(404, "text/plain", b"not found")
+
+    def do_POST(self):
+        path = self.path.split("?")[0]
+        name = path[len("/input/"):] if path.startswith("/input/") else ""
+        body = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)).decode(errors="replace")
+        lines = [line.strip() for line in body.splitlines() if EVENT.fullmatch(line.strip())]
+        if name not in running():
+            self.send(404, "text/plain", b"not running")
+            return
+        try:
+            if lines:
+                live(name).send(lines)
+            self.send(204, "text/plain", b"")
+        except Exception as error:
+            LIVE.pop(name, None)
+            self.send(503, "text/plain", str(error).encode())
 
 
 def main():

@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhoneOS demo</title>
+<meta name="claude:search" content="An interactive web demo of PhoneOS, a Linux-based phone operating system driven by gestures and an AI assistant. Visitors use a simulated phone with a gesture Pad in its bottom third to open apps such as Music, Gallery, Texts, Camera and the Alfred assistant. Dark phone mock-up beside a short explanation of the idea and the gestures.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0f0f14;--ink:#f4f4f8;--dim:#9a9aa8;--line:#23232e;--pad:#16161e;--hi:#2a2a38;--blue:#3b82f6;--yellow:#eab308}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:clamp(24px,4vw,56px) max(5vw,16px);display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
+h1{font-size:clamp(36px,5vw,52px);line-height:1.05;margin:0 0 12px;font-weight:700}
+h2{font-size:20px;margin:0 0 8px}
+p{margin:0 0 14px;max-width:62ch}
+.lead{font-size:19px;color:var(--ink)}
+.muted{color:var(--dim)}
+ul{margin:0;padding:0;list-style:none}
+.tenets li{padding:12px 0;border-top:1px solid var(--line)}
+.tenets b{display:block}
+.help li{display:flex;gap:12px;padding:9px 0;border-top:1px solid var(--line);align-items:baseline}
+.help kbd{flex:none;width:8.5em;font:inherit;font-weight:700;color:var(--yellow)}
+.now{background:#1c1c28;border:1px solid var(--hi);border-radius:16px;padding:14px 16px;margin-top:18px}
+.now b{color:var(--yellow)}
+footer{max-width:1240px;margin:0 auto;padding:0 max(5vw,16px) 40px;color:var(--dim);font-size:14px}
+@media(max-width:980px){main{grid-template-columns:minmax(0,1fr)}.phonewrap{order:-1;justify-self:center}.side2{order:2}}
+
+.phonewrap{--w:min(380px,86vw);width:calc(var(--w) + 28px)}
+.device{padding:14px;border-radius:calc(var(--w)*.14);background:linear-gradient(150deg,#3a3a44,#15151a 45%,#26262e);box-shadow:0 40px 80px -30px #000,inset 0 0 0 1px #4a4a55,inset 0 0 0 3px #111}
+.screen{--u:calc(var(--w)/400);position:relative;width:var(--w);aspect-ratio:400/844;background:var(--bg);border-radius:calc(var(--w)*.11);overflow:hidden;font-family:"Droid Sans","Hanken Grotesk",sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+.bar{position:absolute;inset:0 0 auto;height:calc(36*var(--u));display:flex;justify-content:space-between;align-items:center;padding:0 calc(28*var(--u));color:var(--dim);font-size:calc(13*var(--u));z-index:3}
+.bar span{display:flex;gap:calc(6*var(--u));align-items:center}
+.bar svg{width:calc(14*var(--u));height:calc(14*var(--u))}
+.app{position:absolute;left:0;right:0;top:calc(36*var(--u));height:calc((844 - 36)*var(--u) - var(--padh));overflow:hidden}
+.screen{--padh:calc(844*var(--u)/3)}
+.pad{position:absolute;left:calc(8*var(--u));right:calc(8*var(--u));bottom:calc(8*var(--u));height:calc(var(--padh) - 16*var(--u));background:var(--pad);border:1px solid var(--line);border-radius:calc(32*var(--u));cursor:grab;transition:border-color .2s}
+.side{position:absolute;left:calc(8*var(--u));top:calc(8*var(--u));bottom:calc(8*var(--u));width:calc(70*var(--u));display:flex;flex-direction:column;gap:calc(8*var(--u))}
+.key{flex:1;background:#20202c;border:1px solid #2a2a38;border-radius:calc(24*var(--u));color:#8a8aa0;display:grid;place-items:center;cursor:pointer;padding:0}
+.key:active{background:#2a2a38}.key:focus-visible{outline:2px solid var(--blue)}
+.key svg{width:calc(24*var(--u));height:calc(24*var(--u))}
+.pad.hold{border-color:var(--yellow)}
+.pad.glow{border-color:#3a3a4a}
+.trail{position:absolute;width:calc(18*var(--u));height:calc(18*var(--u));margin:calc(-9*var(--u));border-radius:50%;background:#ffffff22;pointer-events:none}
+.hint{position:absolute;left:0;right:0;text-align:center;color:#55556a;font-size:calc(12*var(--u));pointer-events:none}
+.toast{position:absolute;left:50%;top:calc(46*var(--u));transform:translateX(-50%);background:#1c1c28ee;border:1px solid var(--hi);color:var(--ink);font-size:calc(13*var(--u));padding:calc(6*var(--u)) calc(14*var(--u));border-radius:99px;white-space:nowrap;opacity:0;transition:opacity .25s;z-index:4;pointer-events:none}
+.toast.on{opacity:1}
+
+.s{padding:0 calc(24*var(--u));height:100%;display:flex;flex-direction:column}
+.title{font-size:calc(28*var(--u));font-weight:700;margin:calc(8*var(--u)) 0 calc(12*var(--u))}
+.clock{font-size:calc(56*var(--u));font-weight:300;text-align:center;line-height:1.1;margin-top:calc(4*var(--u))}
+.date{color:var(--dim);font-size:calc(18*var(--u));text-align:center}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:calc(4*var(--u)) 0;margin-top:calc(14*var(--u))}
+.cell{display:flex;flex-direction:column;align-items:center;gap:calc(3*var(--u));padding:calc(4*var(--u)) 0;border-radius:calc(16*var(--u));border:1px solid transparent;cursor:pointer;background:none;color:inherit;font:inherit}
+.cell.hl{background:var(--hi);border-color:var(--blue)}
+.tile{width:calc(48*var(--u));height:calc(48*var(--u));border-radius:calc(12*var(--u));display:grid;place-items:center;color:#fff}
+.tile svg{width:calc(24*var(--u));height:calc(24*var(--u))}
+.name{font-size:calc(11*var(--u));color:#d4d4dc;white-space:nowrap}
+.rows{display:flex;flex-direction:column;gap:calc(4*var(--u))}
+.row{display:flex;gap:calc(12*var(--u));align-items:center;padding:calc(10*var(--u)) calc(12*var(--u));border-radius:calc(14*var(--u));border:1px solid transparent;font-size:calc(15*var(--u))}
+.row.hl{background:var(--hi);border-color:var(--blue)}
+.row small{display:block;color:var(--dim);font-size:calc(12*var(--u))}
+.row .grow{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.dot{width:calc(8*var(--u));height:calc(8*var(--u));border-radius:50%;background:var(--blue);flex:none}
+.av{width:calc(36*var(--u));height:calc(36*var(--u));border-radius:50%;display:grid;place-items:center;font-weight:700;flex:none;font-size:calc(14*var(--u))}
+.art{width:calc(300*var(--u));aspect-ratio:1;margin:calc(4*var(--u)) auto 0;border-radius:calc(20*var(--u));display:grid;place-items:center;transition:transform .2s,opacity .2s}
+.art.paused{opacity:.55;transform:scale(.96)}
+.song{text-align:center;margin-top:calc(14*var(--u));font-size:calc(19*var(--u));font-weight:700}
+.artist{text-align:center;color:var(--dim);font-size:calc(14*var(--u))}
+.prog{height:calc(4*var(--u));background:#2a2a38;border-radius:4px;margin:calc(14*var(--u)) 0 calc(6*var(--u));overflow:hidden}
+.prog i{display:block;height:100%;background:#f43f5e;width:0}
+.times{display:flex;justify-content:space-between;color:var(--dim);font-size:calc(12*var(--u))}
+.photos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:calc(2*var(--u));margin:0 calc(-24*var(--u))}
+.photos div{aspect-ratio:1;border:2px solid transparent}
+.photos div.hl{border-color:var(--blue)}
+.photo{position:absolute;inset:0;transition:transform .25s}
+.bubble{max-width:78%;padding:calc(8*var(--u)) calc(12*var(--u));border-radius:calc(16*var(--u));font-size:calc(14*var(--u));margin-bottom:calc(6*var(--u));line-height:1.35}
+.me{align-self:flex-end;background:#15803d}
+.them{align-self:flex-start;background:#23232e}
+.thread{display:flex;flex-direction:column;flex:1;justify-content:flex-end;padding-bottom:calc(8*var(--u))}
+.view{position:absolute;inset:0;background:radial-gradient(circle at 30% 30%,#64748b,#1e293b 60%,#0b1020)}
+.shut{position:absolute;inset:0;background:#fff;opacity:0;transition:opacity .3s}
+.big{font-size:calc(40*var(--u));font-weight:300}
+.sw{width:calc(44*var(--u));height:calc(26*var(--u));border-radius:99px;background:#3f3f46;position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:calc(3*var(--u));left:calc(3*var(--u));width:calc(20*var(--u));height:calc(20*var(--u));border-radius:50%;background:#fff;transition:left .2s}
+.sw.on{background:#f97316}.sw.on::after{left:calc(21*var(--u))}
+.blank{flex:1;display:grid;place-items:center;text-align:center;color:var(--dim);font-size:calc(14*var(--u))}
+.blank .tile{margin:0 auto calc(12*var(--u))}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<section>
+<h1>PhoneOS</h1>
+<p class="lead">A Linux phone where gestures and an AI assistant are the main ways in, not afterthoughts.</p>
+<p class="muted">The bottom third of the screen is always the Pad, with Home and Back buttons on its left. Every app answers the same few gestures, so you can drive the whole phone with one thumb, often without looking.</p>
+<ul class="tenets">
+<li><b>The phone controls other computers</b><span class="muted">Alfred's tools reach your home, servers and desktop through open protocols, never a vendor's cloud.</span></li>
+<li><b>Your data is yours</b><span class="muted">Plain files and AI on hardware you own. Nothing leaves the device without you seeing it.</span></li>
+<li><b>No attention economy</b><span class="muted">No ads, no engagement metrics, no infinite feeds. Success is time saved.</span></li>
+<li><b>No gatekeeper</b><span class="muted">Anyone can write an app and its tools. Nobody approves it or takes a cut.</span></li>
+</ul>
+</section>
+
+<div class="phonewrap">
+<div class="device"><div class="screen" id="screen">
+<div class="bar"><span id="time">9:41</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 14h3v6H3zM18 14h3v6h-3z"/></svg>82%</span></div>
+<div class="app" id="app"></div>
+<div class="pad" id="pad"><div class="side"><button class="key" id="kHome" aria-label="Home"><i data-lucide="house"></i></button><button class="key" id="kBack" aria-label="Back"><i data-lucide="chevron-left"></i></button></div></div>
+<div class="toast" id="toast"></div>
+</div></div>
+</div>
+
+<section class="side2">
+<h2>Try it: drag on the Pad</h2>
+<ul class="help">
+<li><kbd>Left buttons</kbd><span>Home and Back, always there</span></li>
+<li><kbd>Tap</kbd><span>Open, select, play or pause</span></li>
+<li><kbd>Swipe left/right</kbd><span>Move or change item: next song, next photo</span></li>
+<li><kbd>Swipe down</kbd><span>Move down a list</span></li>
+<li><kbd>Swipe up</kbd><span>Back one level</span></li>
+<li><kbd>Up from bottom edge</kbd><span>Home too, without the button</span></li>
+<li><kbd>Hold</kbd><span>The app's long action; the border fills</span></li>
+</ul>
+<p class="muted" style="margin-top:12px">Keyboard works too: arrow keys, Enter to tap, Backspace for back, H for Home.</p>
+<div class="now" id="now"></div>
+</section>
+</main>
+<footer>Everything on the phone is sample content. The real PhoneOS runs on postmarketOS with Sway, GTK4 apps and the Pad as its own program; it has about 20 apps, including Mail, Calendar, Maps, Videos and WhatsApp through Texts.</footer>
+
+<script src="https://unpkg.com/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id), appEl=$('app'), pad=$('pad'), screen=$('screen');
+const APPS=[["Camera","camera","#64748b","#334155"],["Gallery","image","#ec4899","#be185d"],["Texts","message-circle","#22c55e","#15803d"],["Mail","mail","#2563eb","#1e3a8a"],["Notes","file-pen-line","#f59e0b","#b45309"],["Calendar","calendar","#d946ef","#a21caf"],["Clock","alarm-clock","#f97316","#c2410c"],["Contacts","book-user","#6366f1","#4338ca"],["Music","music","#f43f5e","#be123c"],["Podcasts","mic","#14b8a6","#0f766e"],["Videos","clapperboard","#ef4444","#b91c1c"],["Maps","map-pin","#84cc16","#4d7c0f"],["Files","folder","#06b6d4","#0e7490"],["Authenticator","key-round","#8b5cf6","#6d28d9"],["Wi-Fi","wifi","#3b82f6","#1d4ed8"],["Headphones","headphones","#a855f7","#7e22ce"],["USB Stick","usb","#0ea5e9","#0369a1"],["Alfred","sparkles","#eab308","#a16207"],["Settings","settings","#71717a","#3f3f46"]];
+const tile=n=>{const a=APPS.find(x=>x[0]==n);return `<div class="tile" style="background:linear-gradient(160deg,${a[2]},${a[3]})"><i data-lucide="${a[1]}"></i></div>`};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const SONGS=[["Lantern Hours","The Quiet Coast",214,"#f43f5e","#7c2d12"],["Northern Line","Marlow Field",187,"#0ea5e9","#1e1b4b"],["Paper Moons","Ivy Hale",243,"#eab308","#3f1d38"],["Low Tide","The Quiet Coast",201,"#14b8a6","#082f49"]];
+const PHOTOS=Array.from({length:24},(_,i)=>{const h=(i*47)%360;return `linear-gradient(${i*37%180}deg,hsl(${h} 60% 55%),hsl(${(h+50)%360} 55% 25%))`});
+const CHATS=[["Sam","Are we still on for Sunday?","#f97316",["Lunch Sunday?","Yes! 1pm at the usual place","Are we still on for Sunday?"]],["Family","Mum: photos from the weekend","#22c55e",["Who's bringing dessert?","Mum: photos from the weekend"]],["Priya","Sent the slides over","#6366f1",["Can you check the deck?","Sent the slides over"]],["Running club","Thursday 6:30, 8 km","#ec4899",["Thursday 6:30, 8 km"]]];
+const MAIL=[["Bank","Your December statement","9:02"],["Theatre Royal","Tickets for Saturday","Yesterday"],["Priya","Re: project plan","Yesterday"],["Library","Your reservation is ready","Mon"]];
+const EVENTS=[["9:30","Stand-up","30 min"],["12:30","Lunch with Sam","1 h"],["16:00","Dentist","45 min"],["18:30","Run, 5 km","40 min"]];
+const NOTES=[["Shopping","Oat milk, lemons, rice"],["Gift ideas","Headphones for Dad"],["Trip","Book trains for the 27th"]];
+const ALFRED=[["Play something calm","Playing Lantern Hours by The Quiet Coast.",()=>{music.i=0;music.playing=true}],["What's on today?","Four things: stand-up 9:30, lunch with Sam 12:30, dentist 4pm, a 5 km run at 6:30."],["Turn off the lights downstairs","Done. Living room and kitchen lights are off."],["What did the family decide about Sunday?","Lunch at 1pm at the usual place. Mum is bringing photos."]];
+const ALARMS=[["6:45","Weekdays",true],["8:30","Weekends",false],["21:30","Wind down",true]];
+const DESCR={Podcasts:"Your subscriptions, played from the Pad.",Videos:"Channels you follow, with sponsors skipped. No feed, no autoplay.",Maps:"OpenStreetMap search and routes.",Files:"Your home folder, with trash and undo.",Authenticator:"Two-factor codes from a QR scan.","Wi-Fi":"Saved networks, joined from the Pad.",Headphones:"Paired Bluetooth devices.","USB Stick":"Plug the phone into a computer and it becomes a USB drive.",Settings:"Everything instance-wide, in one place.",Contacts:"CardDAV contacts, imported from WhatsApp too."};
+
+const music={i:0,t:62,playing:true};
+let stack=[], hl=0, sub=null, alfredLog=[], shot=false;
+const st=()=>stack[stack.length-1];
+
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),1400)}
+
+const V={
+ Home:{help:"Swipe to move the highlight, tap to open.",n:()=>APPS.length,
+  draw(){const d=new Date();return `<div class="s"><div class="clock">${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}</div><div class="date">${d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}</div><div class="grid">${APPS.map((a,i)=>`<button class="cell${i==hl?' hl':''}" data-i="${i}" aria-label="${a[0]}">${tile(a[0])}<span class="name">${a[0]}</span></button>`).join('')}</div></div>`},
+  tap(){open(APPS[hl][0])}, move(dx,dy){hl=(hl+dx+dy*4+APPS.length)%APPS.length}},
+ Music:{help:"Tap: play or pause. Left/right: change song. Hold: shuffle.",
+  draw(){const s=SONGS[music.i];return `<div class="s"><div class="art${music.playing?'':' paused'}" style="background:linear-gradient(150deg,${s[3]},${s[4]})"><i data-lucide="music" style="width:30%;height:30%;color:#ffffff55"></i></div><div class="song">${s[0]}</div><div class="artist">${s[1]}</div><div class="prog"><i id="pg"></i></div><div class="times"><span id="el"></span><span>${music.i+1} of ${SONGS.length}</span><span id="rm"></span></div></div>`},
+  tap(){music.playing=!music.playing;toast(music.playing?'Playing':'Paused')}, move(dx){if(dx){music.i=(music.i+dx+SONGS.length)%SONGS.length;music.t=0;toast(dx>0?'Next song':'Previous song')}},
+  hold(){music.i=Math.floor(Math.random()*SONGS.length);music.t=0;toast('Shuffle on')}},
+ Gallery:{help:"Swipe to move, tap to open a photo, left/right for the next one.",n:()=>PHOTOS.length,
+  draw(){return sub==null?`<div class="s"><div class="title">Library</div><div class="photos">${PHOTOS.map((p,i)=>`<div class="${i==hl?'hl':''}" style="background:${p}"></div>`).join('')}</div></div>`:`<div class="photo" style="background:${PHOTOS[sub]}"></div>`},
+  tap(){if(sub==null)sub=hl}, move(dx,dy){if(sub!=null){if(dx)sub=(sub+dx+PHOTOS.length)%PHOTOS.length}else hl=(hl+dx+dy*4+PHOTOS.length)%PHOTOS.length},
+  back(){if(sub!=null){hl=sub;sub=null;return true}}},
+ Texts:{help:"Swipe down to move, tap to open, hold to send a quick reply.",n:()=>CHATS.length,
+  draw(){if(sub==null)return `<div class="s"><div class="title">Texts</div><div class="rows">${CHATS.map((c,i)=>`<div class="row${i==hl?' hl':''}"><div class="av" style="background:${c[2]}">${c[0][0]}</div><div class="grow">${c[0]}<small>${esc(c[1])}</small></div>${i<2?'<span class="dot"></span>':''}</div>`).join('')}</div></div>`;const c=CHATS[sub];return `<div class="s"><div class="title">${c[0]}</div><div class="thread">${c[3].map((m,j)=>`<div class="bubble ${j%2==(c[3].length%2)?'me':'them'}">${esc(m)}</div>`).join('')}</div></div>`},
+  tap(){if(sub==null)sub=hl}, move(dx,dy){if(sub==null)hl=(hl+dy+dx+CHATS.length)%CHATS.length},
+  hold(){if(sub!=null){CHATS[sub][3].push('On my way');toast('Sent "On my way"')}}, back(){if(sub!=null){hl=sub;sub=null;return true}}},
+ Mail:{help:"Swipe down to move, swipe left to archive (undo with hold).",n:()=>MAIL.length,
+  draw(){return `<div class="s"><div class="title">Inbox</div><div class="rows">${MAIL.map((m,i)=>`<div class="row${i==hl?' hl':''}"><div class="grow">${m[0]}<small>${m[1]}</small></div><small>${m[2]}</small></div>`).join('')||'<div class="blank">Inbox zero</div>'}</div></div>`},
+  move(dx,dy){if(dx<0&&MAIL.length){V.Mail.gone=MAIL.splice(hl,1)[0];hl=Math.min(hl,MAIL.length-1);toast('Archived. Hold to undo')}else if(MAIL.length)hl=(hl+dy+dx+MAIL.length)%MAIL.length},
+  hold(){if(V.Mail.gone){MAIL.splice(hl,0,V.Mail.gone);V.Mail.gone=null;toast('Undone')}}, tap(){toast(MAIL[hl]?MAIL[hl][1]:'')}},
+ Calendar:{help:"Swipe down through today.",n:()=>EVENTS.length,
+  draw(){return `<div class="s"><div class="title">Today</div><div class="rows">${EVENTS.map((e,i)=>`<div class="row${i==hl?' hl':''}"><b style="width:4em">${e[0]}</b><div class="grow">${e[1]}<small>${e[2]}</small></div></div>`).join('')}</div></div>`},
+  move(dx,dy){hl=(hl+dy+dx+EVENTS.length)%EVENTS.length}, tap(){toast('Reminder set for '+EVENTS[hl][1])}},
+ Notes:{help:"Swipe down to move, tap to open.",n:()=>NOTES.length,
+  draw(){return `<div class="s"><div class="title">Notes</div><div class="rows">${NOTES.map((e,i)=>`<div class="row${i==hl?' hl':''}"><div class="grow">${e[0]}<small>${e[1]}</small></div></div>`).join('')}</div></div>`},
+  move(dx,dy){hl=(hl+dy+dx+NOTES.length)%NOTES.length}, tap(){toast(NOTES[hl][1])}},
+ Clock:{help:"Swipe down to move, tap to switch an alarm on or off.",n:()=>ALARMS.length,
+  draw(){return `<div class="s"><div class="title">Alarms</div><div class="rows">${ALARMS.map((a,i)=>`<div class="row${i==hl?' hl':''}"><div class="grow"><span class="big">${a[0]}</span><small>${a[1]}</small></div><span class="sw${a[2]?' on':''}"></span></div>`).join('')}</div></div>`},
+  move(dx,dy){hl=(hl+dy+dx+ALARMS.length)%ALARMS.length}, tap(){ALARMS[hl][2]=!ALARMS[hl][2];toast(ALARMS[hl][2]?'Alarm on':'Alarm off')}},
+ Camera:{help:"Tap to take a photo. Swipe up to leave.",
+  draw(){return `<div class="view"></div><div class="shut" id="shut"></div>`},
+  tap(){const s=$('shut');s.style.transition='none';s.style.opacity=.8;requestAnimationFrame(()=>{s.style.transition='';s.style.opacity=0});PHOTOS.unshift(`linear-gradient(135deg,#64748b,#0b1020)`);toast('Saved to Gallery')}},
+ Alfred:{help:"Tap to ask the next question. In PhoneOS you'd speak or type.",
+  draw(){return `<div class="s"><div class="title">Alfred</div><div class="thread">${alfredLog.length?alfredLog.map(([q,a])=>`<div class="bubble me" style="background:#a16207">${q}</div><div class="bubble them">${a}</div>`).join(''):'<div class="blank">Tap the Pad to ask Alfred something</div>'}</div></div>`},
+  tap(){const x=ALFRED[alfredLog.length%ALFRED.length];if(alfredLog.length>=3)alfredLog.shift();alfredLog.push([x[0],x[1]]);x[2]&&x[2]()}}
+};
+
+function generic(name){return {help:"This app isn't in the web demo yet. Swipe up to go back.",draw:()=>`<div class="s"><div class="title">${name}</div><div class="blank"><div>${tile(name)}${DESCR[name]||''}</div></div></div>`}}
+const view=n=>V[n]||generic(n);
+
+function open(n){stack.push({n,hl:0});hl=0;sub=null;draw()}
+function back(){const v=view(st().n);if(v.back&&v.back()){draw();return}if(stack.length>1){stack.pop();hl=APPS.findIndex(a=>a[0]==st().n);if(hl<0)hl=0;if(st().n=='Home')hl=Math.max(0,APPS.findIndex(a=>a[0]==stack.lastName));draw()}}
+function home(){stack.lastName=st().n;stack=[{n:'Home'}];hl=Math.max(0,APPS.findIndex(a=>a[0]==stack.lastName));sub=null;draw()}
+function draw(){const n=st().n,v=view(n);appEl.innerHTML=v.draw();$('now').innerHTML=`<b>${n}</b> · ${v.help}`;if(window.lucide)lucide.createIcons();tick()}
+function act(g,dx=0,dy=0){const v=view(st().n);if(g=='tap')v.tap&&v.tap();else if(g=='hold')v.hold?v.hold():toast('No long action here');else if(g=='move')v.move&&v.move(dx,dy);else if(g=='back')return back();else if(g=='home')return home();draw()}
+
+appEl.addEventListener('click',e=>{const c=e.target.closest('.cell');if(c){hl=+c.dataset.i;open(APPS[hl][0])}});
+
+let p0=null,holdT=null,held=false;
+for(const[k,g]of[['kHome','home'],['kBack','back']]){$(k).addEventListener('pointerdown',e=>e.stopPropagation());$(k).addEventListener('click',()=>act(g))}
+pad.addEventListener('pointerdown',e=>{pad.setPointerCapture(e.pointerId);const r=pad.getBoundingClientRect();p0={x:e.clientX,y:e.clientY,t:Date.now(),edge:e.clientY>r.bottom-r.height*.18};held=false;pad.classList.add('glow');holdT=setTimeout(()=>{held=true;pad.classList.add('hold');act('hold')},550)});
+pad.addEventListener('pointermove',e=>{if(p0&&Math.hypot(e.clientX-p0.x,e.clientY-p0.y)>10)clearTimeout(holdT)});
+const end=e=>{if(!p0)return;clearTimeout(holdT);pad.classList.remove('glow','hold');const dx=e.clientX-p0.x,dy=e.clientY-p0.y,d=Math.hypot(dx,dy),s=p0;p0=null;if(held||e.type=='pointercancel')return;const u=pad.clientWidth/384;
+ if(d<12*u)return act('tap');
+ if(Math.abs(dy)>Math.abs(dx)){if(dy<0)return act(s.edge?'home':'back');return act('move',0,1)}
+ act('move',dx>0?1:-1,0)};
+pad.addEventListener('pointerup',end);pad.addEventListener('pointercancel',end);
+
+addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('input,textarea'))return;const k=e.key;const m={ArrowRight:[1,0],ArrowLeft:[-1,0],ArrowDown:[0,1]};
+ if(m[k]){e.preventDefault();act('move',...m[k])}else if(k=='ArrowUp'||k=='Backspace'){e.preventDefault();act('back')}else if(k=='Enter'||k==' '){if(e.target.closest('button'))return;e.preventDefault();act('tap')}else if(k=='h'||k=='H')act('home')});
+
+function tick(){const s=SONGS[music.i],f=v=>`${Math.floor(v/60)}:${String(Math.floor(v%60)).padStart(2,'0')}`;if($('pg')){$('pg').style.width=(music.t/s[2]*100)+'%';$('el').textContent=f(music.t);$('rm').textContent='-'+f(s[2]-music.t)}const d=new Date();$('time').textContent=`${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`}
+setInterval(()=>{if(music.playing){music.t++;if(music.t>=SONGS[music.i][2]){music.i=(music.i+1)%SONGS.length;music.t=0;if(st().n=='Music')draw()}}tick()},1000);
+
+stack=[{n:'Home'}];hl=8;draw();
+}
+</script>
+</body>
+</html>
