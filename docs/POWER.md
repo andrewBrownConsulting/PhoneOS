@@ -1,0 +1,16 @@
+# Power: measured causes and fixes
+
+Measured over SSH on the phone, 28 Dec 2026, read-only, battery at 1% so discharge numbers are not usable. Screen on, idle, 20 apps resident.
+
+| # | Cost | Evidence | Fix | Est. saving |
+|---|------|----------|-----|-------------|
+| 1 | The screen never turns off on its own, and nothing ever suspends | No idle timeout in sway.config or buttons.py; `/sys/power/mem_sleep` is only s2idle; the panel is at 512/1023 | swayidle turns the output off after 60 s (done on this branch; Videos, Maps and Camera inhibit it). Next: s2idle on screen off with an RTC wake from `~/.cache/phoneos/clock-next` (WISHLIST clock note) | Largest: the display is most of an idle phone's draw |
+| 2 | Gallery spends ~12% of a core while idle in the background | 117 ticks per 10 s on its main thread, 46 context switches/s, steady over two samples | Profile with py-spy in the VM (thumbnail rebuild or a redraw loop is the suspect); stop work when unfocused | ~10% of a big core |
+| 3 | NetworkManager ~8% of a core while Wi-Fi is disconnected | 170 ticks per 20 s | Likely the scan loop for saved networks: lengthen the scan interval or turn Wi-Fi off when unused | ~5-8% of a core |
+| 4 | 2800 timer interrupts/s over 8 cores (~350/s per core) | `arch_timer` delta over 20 s | Check kernel HZ and NO_HZ_IDLE in the pmOS sdm845 config; find what keeps cores out of deep idle | Unknown until measured |
+| 5 | All 20 apps stay resident with live GTK main loops | 5 GB of 5.6 GB used, llama-server holds 2.4 GB | Exit apps unfocused for N minutes, or load llama-server only on summon | Memory pressure, a few wakeups |
+| 6 | Polling timers: statusbar every 2 s (now 15 s), clock 1 s always, music 250 ms always, bar marks | ctx/s: statusbar 4.2, music 5.0, clock 1.6 | Clock: tick only while a timer or ring is on, else sleep until the next alarm; Music: tick only while playing; marks via Gio.FileMonitor | ~1% |
+| 7 | CPU governor and idle | schedutil on all cores; little cores read 1.77 GHz at 97% idle | Check whether cur_freq is stale or pinned; cpuidle shows only WFI and one sleep state per cluster | Unknown |
+| 8 | Modem, Bluetooth and NFC are all powered | ModemManager `power state: off`, rfkill shows hci0 and nfc0 unblocked | Soft-block NFC and Bluetooth until used | Small |
+
+cloudflared is a deliberate SSH tunnel (phone.andrewb.site) and was crashing only because there is no network; leave it.

@@ -34,7 +34,7 @@ class Bar:
         self.nm, self.wifi = proxy("/org/freedesktop/NetworkManager", NM), None
         self.nm.connect("g-properties-changed", lambda _, changed, __: "Devices" in changed.unpack() and self.find())
         self.find()
-        GLib.timeout_add_seconds(2, self.update)
+        GLib.timeout_add_seconds(15, self.update)
 
     def find(self):
         devices = [proxy(path, NM + ".Device") for path in self.nm.get_cached_property("Devices") or []]
