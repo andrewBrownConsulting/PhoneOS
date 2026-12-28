@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PhoneOS: a Linux phone you drive with one thumb and talk to</title>
+<meta name="description" content="PhoneOS is an open Linux phone OS built on postmarketOS. A gesture Pad across the bottom third of the screen, an assistant that uses every app as a tool, and your data in plain files.">
+<link rel="canonical" href="https://phoneos.andrewb.site/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="PhoneOS">
+<meta property="og:title" content="PhoneOS: a Linux phone you drive with one thumb and talk to">
+<meta property="og:description" content="An open Linux phone OS: a gesture Pad, an assistant that uses every app as a tool, and your data in plain files.">
+<meta property="og:url" content="https://phoneos.andrewb.site/">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#0e2f52">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="page"><div class="sheet">
+<header class="bar"><span>PHONEOS / ABOUT</span><nav aria-label="Site"><a href="/try/">Demo</a> · <a href="https://github.com/andrewBrownConsulting/PhoneOS">Source</a> · <a href="https://andrewb.site">andrewb.site</a></nav></header>
+<main id="main">
+<div class="hero">
+<div class="intro">
+<p class="lbl">An open phone OS</p>
+<h1>PhoneOS</h1>
+<p class="pitch">A Linux phone you drive with one thumb and talk to, where your data stays yours.</p>
+<ol class="points">
+<li><b>01</b><div><strong>The Pad: one-thumb gestures</strong><span>The bottom third of the screen is always a gesture area. Every action works from there.</span></div></li>
+<li><b>02</b><div><strong>Alfred, a voice assistant</strong><span>Each app declares its features as tools, so anything you can tap, Alfred can do.</span></div></li>
+<li><b>03</b><div><strong>Open, and yours</strong><span>Your data lives in plain files, and the AI runs on the phone or hardware you own.</span></div></li>
+</ol>
+<div class="actions"><a class="btn main" href="/try/">Try the demo</a><a class="btn" href="https://github.com/andrewBrownConsulting/PhoneOS">Source on GitHub</a></div>
+</div>
+<figure class="fig">
+<svg viewBox="0 0 330 600" role="img" aria-labelledby="figt figd">
+<title id="figt">Phone with the Pad</title>
+<desc id="figd">A phone screen split into the status bar, the app in the middle and the Pad filling the bottom third, with arrows for swipe up, swipe left and right, and tap.</desc>
+<rect x="45" y="10" width="240" height="560" rx="26" fill="#09213c" stroke="#cfe6ff" stroke-width="2"/>
+<rect x="57" y="24" width="216" height="532" rx="12" fill="#0e2f52" stroke="#6f9ccc"/>
+<rect x="57" y="24" width="216" height="22" fill="#0b2746" stroke="#6f9ccc"/>
+<text x="165" y="40" text-anchor="middle">status bar</text>
+<text x="165" y="190" text-anchor="middle" class="t">the app</text>
+<text x="165" y="210" text-anchor="middle">fills the middle</text>
+<rect x="57" y="379" width="216" height="177" rx="0" fill="rgba(255,209,102,.1)" stroke="#ffd166" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="165" y="400" text-anchor="middle" class="a">THE PAD</text>
+<g stroke="#cfe6ff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M165 530V440M150 455l15-15 15 15"/>
+<path d="M85 480h40M97 468l-12 12 12 12"/>
+<path d="M205 480h40M233 468l12 12-12 12"/>
+</g>
+<circle cx="165" cy="480" r="9" fill="#ffd166"/>
+<text x="165" y="425" text-anchor="middle" class="t">up: back</text>
+<text x="165" y="548" text-anchor="middle" class="t" font-size="12">edge up: home</text>
+<text x="105" y="506" text-anchor="middle" font-size="12">left</text>
+<text x="225" y="506" text-anchor="middle" font-size="12">right</text>
+<text x="165" y="508" text-anchor="middle" class="t" font-size="12" dy="0">tap</text>
+</svg>
+<figcaption>Status bar, app and Pad: three programs on one screen.</figcaption>
+</figure>
+</div>
+
+<div class="depth">
+<p class="lbl">For more depth</p>
+
+<section id="why">
+<h2><small>A</small>Four principles</h2>
+<p>From the project's mission document.</p>
+<ol class="list">
+<li><strong>The phone controls other computers.</strong> Alfred's tools reach home, servers, car and desktop through open protocols (Home Assistant, MQTT, SSH, CalDAV, Matrix), never a vendor's cloud.</li>
+<li><strong>Your data is yours.</strong> Plain files, with AI on the phone or on hardware you own. Nothing leaves the device without you seeing it.</li>
+<li><strong>No attention economy.</strong> No ads, no engagement metrics, no infinite feeds. Success is time saved and things done.</li>
+<li><strong>No gatekeeper.</strong> Anyone can write an app and its tools file. Nobody approves it or takes a cut.</li>
+</ol>
+</section>
+
+<section id="built">
+<h2><small>B</small>How it is built</h2>
+<p>Known-good software for everything that is not PhoneOS's own. Custom code is only the Pad, the app screens and the AI tools.</p>
+<ul class="list">
+<li><strong>postmarketOS</strong> on a OnePlus 6, the first device.</li>
+<li><strong>Sway</strong> is the compositor, configured by a text file.</li>
+<li><strong>Three programs share the screen.</strong> The status bar and the Pad are layer-shell surfaces that never change size. The focused app fills the middle.</li>
+<li><strong>Apps are Python and GTK4</strong>, each its own process. The Pad sends gestures to the focused app as GApplication D-Bus actions.</li>
+<li><strong>Native libraries do the heavy work</strong>: libcamera and GStreamer for camera and media, PipeWire for sound.</li>
+</ul>
+</section>
+
+<section id="apps">
+<h2><small>C</small>The apps</h2>
+<p>Twenty apps today, each with its own screen and Pad mapping. Eighteen declare tools for Alfred.</p>
+<ul class="apps" aria-label="Apps">
+<li>Agenda</li><li>Alfred</li><li>Authenticator</li><li>Camera</li><li>Clock</li><li>Contacts</li><li>Files</li><li>Gallery</li><li>Headphones</li><li>Home</li><li>Mail</li><li>Maps</li><li>Music</li><li>Notes</li><li>Podcasts</li><li>Settings</li><li>Texts</li><li>USB Stick</li><li>Videos</li><li>Wifi</li>
+</ul>
+<p>Texts is the headline: Matrix chats with WhatsApp linked through a bridge, in one inbox.</p>
+</section>
+
+<section id="alfred">
+<h2><small>D</small>How Alfred picks tools</h2>
+<p>Each app ships a <code>tools.json</code> naming its actions, with parameters. There are 116 tools across 18 files.</p>
+<ul class="list">
+<li>Sending all of them to a small model would be slow, so Alfred fuzzy-matches your words against each tool's name, description and parameters (rapidfuzz) and keeps the best 16.</li>
+<li>It adds the focused app's tools and a tool for opening apps.</li>
+<li>The model's reply is forced through a JSON schema at temperature 0: one of the listed tools with valid arguments, or a plain answer.</li>
+<li>The model is Qwen 3 1.7B on the phone through llama.cpp. If a home server is reachable, Alfred asks a Qwen 3 4B there first.</li>
+</ul>
+<p>The repository has a test file of about 150 phrasing cases, and a script that scores which tool each one picks.</p>
+</section>
+
+<section id="story">
+<h2><small>E</small>Why it was rewritten</h2>
+<p>V1 ran from 29 November to 1 December 2026 and reached 260 commits. It ended as about 34,000 lines of Rust. On 1 December I restarted as V2: keep every V1 design, keep none of the V1 code, and use off-the-shelf software for anything that is not PhoneOS's own. The priorities became time to market, then performance.</p>
+</section>
+
+<section id="who">
+<h2><small>F</small>Who built it</h2>
+<p>Built by Andrew Brown. More of my work is at <a href="https://andrewb.site">andrewb.site</a>.</p>
+<div class="actions"><a class="btn main" href="/try/">Try the demo</a><a class="btn" href="https://github.com/andrewBrownConsulting/PhoneOS">Source on GitHub</a></div>
+</section>
+</div>
+</main>
+<footer class="foot">PhoneOS is a work in progress. Fonts: IBM Plex Mono and Space Grotesk, SIL Open Font License.</footer>
+</div></div>
+</body>
+</html>
