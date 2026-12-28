@@ -14,3 +14,11 @@ Measured over SSH on the phone, 28 Dec 2026, read-only, battery at 1% so dischar
 | 8 | Modem, Bluetooth and NFC are all powered | ModemManager `power state: off`, rfkill shows hci0 and nfc0 unblocked | Soft-block NFC and Bluetooth until used | Small |
 
 cloudflared is a deliberate SSH tunnel (phone.andrewb.site) and was crashing only because there is no network; leave it.
+
+## Suspend experiment on the phone (28 Dec 2026)
+
+`rtcwake -m freeze -s 25` entered s2idle and left it after about 0.5 s every time, with Wi-Fi on or off, while the phone was on USB power and SSH. Findings:
+
+- `ath10k_snoc` logs "could not suspend target (-108)" every ~30 s with Wi-Fi on.
+- The RTC (pm8xxx) cannot be set (`hwclock --systohc` fails with "No such device") and reads 1970; `rtcwake` still works because it schedules against the RTC's own clock, so a Clock wake needs the offset between RTC time and system time.
+- Wakeup sources show only the charger (`pmi8998-charger`) and the hall sensor; the immediate wake is unexplained and probably the USB cable. Retest on battery with the cable out (the SSH link drops, so run it from a script that logs to a file).
