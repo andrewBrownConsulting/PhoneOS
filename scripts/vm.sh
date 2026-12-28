@@ -2,8 +2,8 @@
 set -e
 cd "$(dirname "$0")/.."
 HOME_DIR=$PWD/out/vm
-BASE=${VM_BASE:-$HOME/LocalStorage/PhoneOS/out/vphone/base}
-SSH=$HOME/LocalStorage/PhoneOS/scripts/ssh.sh
+BASE=${VM_BASE:-$PWD/out/vphone/base}
+SSH=$PWD/scripts/ssh.sh
 
 die() { echo "vm: $*" >&2; exit 1; }
 need() { [ -n "$1" ] || die "name missing"; case "$1" in *[!A-Za-z0-9_-]*) die "bad name: $1" ;; esac; D=$HOME_DIR/$1; }

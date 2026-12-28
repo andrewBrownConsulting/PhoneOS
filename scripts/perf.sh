@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 cd "$(dirname "$0")/.."
-SSH=${SSH:-$HOME/LocalStorage/PhoneOS/scripts/ssh.sh}
+SSH=${SSH:-$(cd "$(dirname "$0")" && pwd)/ssh.sh}
 [ "$PHONEOS_HOST" != 127.0.0.1 ] || { echo "perf: performance is measured on the phone only, not a vm" >&2; exit 1; }
 DIR=/tmp/phoneos-v2-perf
 ARGS=

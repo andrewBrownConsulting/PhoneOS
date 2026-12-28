@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 HERE=$(dirname "$0")
-SSH=${SSH:-$HOME/LocalStorage/PhoneOS/scripts/ssh.sh}
+SSH=${SSH:-$(cd "$(dirname "$0")" && pwd)/ssh.sh}
 PASSWORD=${PHONEOS_PASSWORD:-147147}
 
 case "$1" in

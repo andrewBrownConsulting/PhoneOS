@@ -4,7 +4,7 @@ Read [docs/MISSION.md](docs/MISSION.md) first; [docs/WISHLIST.md](docs/WISHLIST.
 Use off-the-shelf software for everything that is not the Pad, the app screens or the AI tools, and write
 the least code possible. No code comments.
 
-- Stack: postmarketOS on the OnePlus 6 (V1's phone and scripts live in ~/LocalStorage/PhoneOS, which is the
+- Stack: postmarketOS on the OnePlus 6 (V1's phone and scripts live in ~/LocalStorage/PhoneOS-V1, which is the
   reference for phone access: SSH over USB at 172.16.42.1 or Wi-Fi 192.168.1.112, user `user`, see its
   scripts/ssh.sh and scripts/phone-lock.sh). Session: Sway (off-the-shelf wlroots compositor, configured by text, IPC via swaymsg); the status bar and the Pad are their own programs on the layer-shell (gtk4-layer-shell) with exclusive zones, and apps are separate programs shown full size in the middle (Andy, 1 Dec: start as we mean to continue, use a compositor, don't worry about the cost). Camera: libcamera through
   GStreamer `libcamerasrc`. Apps: Python + GTK4 (PyGObject).
@@ -106,7 +106,7 @@ the least code possible. No code comments.
   one-line signatures, and forces the reply through a JSON schema (one listed tool with its own arguments, or {"answer"}) at
   temperature 0, so the prompt stays ~550 tokens however many tools exist; slot 1 (id_slot 1, -np 2) keeps the summon prefix.
   Accuracy comes from tools.json wording: a request must share words with its tool's name or description.
-- V1 (~/LocalStorage/PhoneOS) is read-only reference: reuse ideas and, only where off-the-shelf fails,
+- V1 (~/LocalStorage/PhoneOS-V1) is read-only reference: reuse ideas and, only where off-the-shelf fails,
   small proven pieces of code.
 
 ## Designs (kept from V1; the code was scrapped)

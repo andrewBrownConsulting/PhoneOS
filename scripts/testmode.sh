@@ -1,5 +1,5 @@
 #!/bin/sh
-SSH=${SSH:-$HOME/LocalStorage/PhoneOS/scripts/ssh.sh}
+SSH=${SSH:-$(cd "$(dirname "$0")" && pwd)/ssh.sh}
 args=
 for arg in "$@"; do
 	args="$args '$(printf %s "$arg" | sed "s/'/'\\\\''/g")'"

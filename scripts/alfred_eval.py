@@ -10,7 +10,7 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SSH = os.path.expanduser("~/LocalStorage/PhoneOS/scripts/ssh.sh")
+SSH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ssh.sh")
 ENV = "XDG_RUNTIME_DIR=/run/user/10000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/10000/bus"
 TIMEOUT_S = 60
 PHONE = r'''

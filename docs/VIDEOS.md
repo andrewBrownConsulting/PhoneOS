@@ -401,9 +401,9 @@ Other v1 changes: `videos.tools.json` (~45 lines), `pause_video` calls in Podcas
 9. **Sources:** YouTube only in v1? **Recommend yes**, with PeerTube later (open API, same pipeline).
 
 Relevant files:
-- /Users/andrewbrown/LocalStorage/PhoneOS-v2/apps/podcasts.py
-- /Users/andrewbrown/LocalStorage/PhoneOS-v2/apps/phoneos.py
-- /Users/andrewbrown/LocalStorage/PhoneOS-v2/apps/pad.py (`travel()` at line 624)
-- /Users/andrewbrown/LocalStorage/PhoneOS-v2/apps/alfred.py (`TOOL_S` at line 45, llama-server flags at line 110)
-- /Users/andrewbrown/LocalStorage/PhoneOS-v2/apps/statusbar.py
-- /Users/andrewbrown/LocalStorage/PhoneOS-v2/apps/podcasts.tools.json
+- /Users/andrewbrown/LocalStorage/PhoneOS/apps/podcasts.py
+- /Users/andrewbrown/LocalStorage/PhoneOS/apps/phoneos.py
+- /Users/andrewbrown/LocalStorage/PhoneOS/apps/pad.py (`travel()` at line 624)
+- /Users/andrewbrown/LocalStorage/PhoneOS/apps/alfred.py (`TOOL_S` at line 45, llama-server flags at line 110)
+- /Users/andrewbrown/LocalStorage/PhoneOS/apps/statusbar.py
+- /Users/andrewbrown/LocalStorage/PhoneOS/apps/podcasts.tools.json

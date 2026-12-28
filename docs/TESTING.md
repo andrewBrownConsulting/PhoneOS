@@ -100,7 +100,7 @@ out/perf-<timestamp>.json.
 
 ## Virtual machine
 
-`scripts/vm.sh` runs postmarketOS aarch64 in QEMU on the Mac (V1's virtual phone base image, `~/LocalStorage/PhoneOS/out/vphone/base`), with V2 deployed into it by the normal deploy. Use it for app, gesture and Alfred-tool work; performance is measured on the phone only (perf refuses a vm), and it has no modem, camera, Bluetooth, real audio or sensors.
+`scripts/vm.sh` runs postmarketOS aarch64 in QEMU on the Mac (V1's virtual phone base image, `out/vphone/base`, a copy kept in this repo (gitignored)), with V2 deployed into it by the normal deploy. Use it for app, gesture and Alfred-tool work; performance is measured on the phone only (perf refuses a vm), and it has no modem, camera, Bluetooth, real audio or sensors.
 
     scripts/vm.sh create dev && scripts/vm.sh start dev
     scripts/vm.sh run dev scripts/deploy.sh full     # once per new vm (installs the packages), then plain deploy

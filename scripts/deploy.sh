@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 cd "$(dirname "$0")/.."
-SSH=${SSH:-$HOME/LocalStorage/PhoneOS/scripts/ssh.sh}
+SSH=${SSH:-$(cd "$(dirname "$0")" && pwd)/ssh.sh}
 FULL=$(test "$1" = full && echo 1 || true)
 SUDO='echo 147147 | sudo -S -p ""'
 tar -c apps/*.py apps/*.tools.json apps/*.txt apps/icons session | "$SSH" "rm -rf /tmp/v2 && mkdir /tmp/v2 && tar -x -C /tmp/v2 && $SUDO sh -c '

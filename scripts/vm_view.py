@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("VM_HOME", ROOT / "out" / "vm"))
 PORT = int(os.environ.get("VM_VIEW_PORT", "8799"))
-SSH = os.path.expanduser("~/LocalStorage/PhoneOS/scripts/ssh.sh")
+SSH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ssh.sh")
 PASSWORD = os.environ.get("PHONEOS_PASSWORD", "147147")
 EVENT = re.compile(r"(d -?\d+(\.\d+)? -?\d+(\.\d+)?|m -?\d+(\.\d+)? -?\d+(\.\d+)?|u|k (power|volup|voldown) [01])")
 LIVE = {}
