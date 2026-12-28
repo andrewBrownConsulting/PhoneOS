@@ -22,3 +22,7 @@ cloudflared is a deliberate SSH tunnel (phone.andrewb.site) and was crashing onl
 - `ath10k_snoc` logs "could not suspend target (-108)" every ~30 s with Wi-Fi on.
 - The RTC (pm8xxx) cannot be set (`hwclock --systohc` fails with "No such device") and reads 1970; `rtcwake` still works because it schedules against the RTC's own clock, so a Clock wake needs the offset between RTC time and system time.
 - Wakeup sources show only the charger (`pmi8998-charger`) and the hall sensor; the immediate wake is unexplained and probably the USB cable. Retest on battery with the cable out (the SSH link drops, so run it from a script that logs to a file).
+
+## Crash during the suspend experiment (28 Dec 2026)
+
+The phone ended in "Qualcomm crash dump mode" after the Wi-Fi off/on toggle and `rtcwake -m freeze` tests, and SSH timed out first. Cause not proven: after the forced reboot, `/sys/fs/pstore`, `dmesg` and `/var/log/dmesg` are root-only and `sudo` needs a password, so no panic log was read. The prime suspects are `rtcwake` s2idle with ath10k ("could not suspend target (-108)") and toggling `wlan0` while it was connecting. Rules until proven safe: suspend and Wi-Fi power-save stay off by default, nothing in the repo triggers them, test only with the phone plugged in, and never toggle `wlan0` blindly.
