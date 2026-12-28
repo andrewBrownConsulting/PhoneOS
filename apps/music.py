@@ -221,6 +221,7 @@ def shade(data):
 class Music(App):
     name = "Music"
     css = CSS
+    tick_ms = 250
 
     def build(self):
         self.server = Server()
@@ -256,7 +257,6 @@ class Music(App):
         self.restore()
         self.fill("menu", [("Now Playing", "now"), ("Search", "search"), ("Playlists", "playlists"), ("Shuffle all", "shuffle")])
         self.load_playlists()
-        GLib.timeout_add(250, self.tick)
         self.show_page("menu")
         return box
 

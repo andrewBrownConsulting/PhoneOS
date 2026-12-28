@@ -366,6 +366,7 @@ class Theatre(Gtk.Widget):
 class Videos(App):
     name = "Videos"
     css = CSS
+    tick_ms = 250
 
     def build(self):
         for folder in ("info", "thumbs"):
@@ -399,7 +400,6 @@ class Videos(App):
         cont, queue, _ = self.sections()
         for i, vid in enumerate((queue + cont)[:1] + cont[:1]):
             GLib.timeout_add(2500 * i + 100, lambda v=vid: self.prefetch(v) and False)
-        GLib.timeout_add(250, self.tick)
         self.show_page("home")
         self.mark()
         return self.pages

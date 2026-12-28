@@ -114,7 +114,7 @@ class Clock(App):
     def build(self):
         self.load()
         self.items, self.at, self.ringing, self.removed, self.undo_until, self.marks, self.pipe = [], None, [], None, 0, {}, None
-        self.editing, self.field, self.timer_len, self.seen, self.viewing = None, 0, 600, 0, None
+        self.editing, self.field, self.timer_len, self.seen, self.viewing, self.beat = None, 0, 600, 0, None, 0
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, activate_on_single_click=True)
         self.list.connect("row-activated", lambda _, row: self.highlight(row.get_index()) or self.gesture("tap"))
         self.list.set_header_func(self.header)
@@ -147,8 +147,7 @@ class Clock(App):
         for name, page in (("list", browse), ("alarm", alarm), ("timer", timer), ("ring", ring)):
             self.pages.add_named(page, name)
         self.refill()
-        GLib.idle_add(lambda: self.tick() and False)
-        GLib.timeout_add_seconds(1, self.tick)
+        GLib.idle_add(self.tick)
         return self.pages
 
     def column(self, *widgets):
@@ -489,7 +488,8 @@ class Clock(App):
             if r["kind"] == "alarm" and (a := self.alarm(r["id"])):
                 self.missed(a, due(a, now))
             self.stop(silenced=True)
-        return self.update(now)
+        self.update(now)
+        return False
 
     def update(self, now=None):
         now = now or time.time()
@@ -516,7 +516,16 @@ class Clock(App):
             self.alarm_when.set_label(self.rings_in(self.draft(), now))
         self.publish(now)
         self.hints()
-        return True
+        if self.beat:
+            GLib.source_remove(self.beat)
+        rings = [upcoming(a, now) for a in self.data["alarms"] if a["on"]]
+        busy = self.ringing or self.win.is_active() or any(t.get("ends") for t in self.data["timers"])
+        wait = 1 if busy else min([15] + [t - now for t in rings if t])
+        self.beat = GLib.timeout_add(int(wait * 1000) + 20, self.next_beat)
+
+    def next_beat(self):
+        self.beat = 0
+        return self.tick()
 
     def missed(self, a, d):
         log(f"clock missed {a['time']}")
@@ -645,6 +654,7 @@ class Clock(App):
                 self.changed()
             return
         self.seen = time.time() if self.data.get("missed") else 0
+        self.update()
         if self.ringing and self.pages.get_visible_child_name() != "ring":
             self.show("ring")
 

@@ -4,7 +4,7 @@ import sys
 import time
 from pathlib import Path
 
-from phoneos import U, App, open_app, sway
+from phoneos import U, App, each_minute, open_app, sway
 from gi.repository import GLib, Gtk
 
 COLUMNS = 4
@@ -44,8 +44,7 @@ class Home(App):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         for widget in (self.clock, self.date, grid):
             box.append(widget)
-        self.tick()
-        GLib.timeout_add_seconds(1, self.tick)
+        each_minute(self.tick)
         self.hint(navigate="1")
         return box
 
@@ -53,7 +52,6 @@ class Home(App):
         now = time.localtime()
         self.clock.set_label(time.strftime("%H:%M", now))
         self.date.set_label(time.strftime(f"%A {now.tm_mday} %B", now))
-        return True
 
     def launch(self, name):
         open_app(f"org.phoneos.{name}")

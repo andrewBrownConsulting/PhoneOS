@@ -25,6 +25,7 @@ CONTEXT = os.path.expanduser("~/.cache/phoneos/context")
 STATE = os.path.expanduser("~/.cache/phoneos/state")
 CSS = 'window { background: #0f0f14; color: #ffffff; font-family: "Droid Sans"; }\n'
 LONG, SHORT = re.compile(r"(\d{2}):(\d{2}):(\d{2})"), re.compile(r"(?<![\d:])(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?![\d:])")
+AWAKE_S = 30
 SPONSOR = re.compile(r"\b(ads?|advert\w*|sponsor\w*|promo\w*|ad break)\b", re.I)
 
 
@@ -82,6 +83,11 @@ def sections(notes):
     return found if len(found) >= 3 and starts == sorted(starts) and starts[0] < 120 else []
 
 
+def each_minute(tick):
+    tick()
+    GLib.timeout_add(int(min(15, 60 - time.time() % 60) * 1000) + 20, lambda: each_minute(tick) and False)
+
+
 def call_tool(app, name, **args):
     call = GLib.Variant("s", json.dumps({"id": "", "name": name, "args": args}))
     Gio.bus_get_sync(Gio.BusType.SESSION).call(f"org.phoneos.{app}", f"/org/phoneos/{app}", "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("tool", [call], {})), None, 0, -1, None, None)
@@ -134,6 +140,8 @@ def band(child, edge, height, layer="TOP", show=True, exclusive=True):
 class App(Gtk.Application):
     name = ""
     css = ""
+    tick_ms = ticker = awake_until = 0
+    is_playing = False
 
     def __init__(self):
         super().__init__(application_id=f"org.phoneos.{self.name}")
@@ -149,10 +157,39 @@ class App(Gtk.Application):
         self.add_action(self.tool_result)
         self.win = None
 
+    @property
+    def playing(self):
+        return self.is_playing
+
+    @playing.setter
+    def playing(self, on):
+        self.is_playing = on
+        self.awake()
+
+    def awake(self):
+        self.awake_until = time.monotonic() + AWAKE_S
+        if self.tick_ms and not self.ticker:
+            self.ticker = GLib.timeout_add(self.tick_ms, self.ticked)
+
+    def ticked(self):
+        self.tick()
+        if self.ticking() or time.monotonic() < self.awake_until:
+            return True
+        self.ticker = 0
+        return False
+
+    def ticking(self):
+        return self.playing
+
+    def touched(self, *_):
+        self.awake()
+        return False
+
     def called(self, call):
         log(f"tool {call['name']} {call.get('args', {})}")
         if not self.win:
             self.activate()
+        self.awake()
         handler = getattr(self, f"tool_{call['name']}", None)
         try:
             text = handler(call["id"], **call.get("args", {})) if handler else f"I can't {call['name']} yet"
@@ -191,6 +228,7 @@ class App(Gtk.Application):
 
     def received(self, gesture):
         log(f"pad {gesture}")
+        self.awake()
         if gesture.startswith("cursor:"):
             return self.caret(Gtk.MovementStep.LOGICAL_POSITIONS, int(gesture[7:]))
         self.gesture(gesture)
@@ -206,10 +244,15 @@ class App(Gtk.Application):
         style(self.css)
         self.win = Gtk.ApplicationWindow(application=self, title=self.name, child=self.build())
         self.win.connect("notify::is-active", lambda w, _: self.focused(w.is_active()))
+        if self.tick_ms:
+            touch = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+            touch.connect("event", self.touched)
+            self.win.add_controller(touch)
         GObject.new(GObject.type_from_name("GtkIMContextWayland")).set_client_widget(self.win)
         self.win.present()
 
     def focused(self, active):
+        self.awake()
         if active:
             self.paint_id = self.win.get_frame_clock().connect("after-paint", self.paint)
         self.shown(active)

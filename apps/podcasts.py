@@ -100,6 +100,7 @@ def day(ts):
 class Podcasts(App):
     name = "Podcasts"
     css = CSS
+    tick_ms = 250
 
     def build(self):
         CACHE.mkdir(parents=True, exist_ok=True)
@@ -134,7 +135,6 @@ class Podcasts(App):
             self.cue()
         self.fill_home()
         self.refresh()
-        GLib.timeout_add(250, self.tick)
         self.show_page("home")
         self.mark()
         return self.pages
@@ -634,6 +634,9 @@ class Podcasts(App):
     def chapter(self, at):
         started = [i for i, (start, _) in enumerate(self.chapters) if start <= at]
         return started[-1] if started else None
+
+    def ticking(self):
+        return self.playing or self.sleep_at
 
     def tick(self):
         e = self.current()

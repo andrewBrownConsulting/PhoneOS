@@ -1,7 +1,7 @@
 import time
 from pathlib import Path
 
-from phoneos import U, band, style
+from phoneos import U, band, each_minute, style
 from gi.repository import Gio, GLib, Gtk
 
 NM = "org.freedesktop.NetworkManager"
@@ -34,7 +34,10 @@ class Bar:
         self.nm, self.wifi = proxy("/org/freedesktop/NetworkManager", NM), None
         self.nm.connect("g-properties-changed", lambda _, changed, __: "Devices" in changed.unpack() and self.find())
         self.find()
-        GLib.timeout_add_seconds(15, self.update)
+        MARKS.mkdir(parents=True, exist_ok=True)
+        self.watch = Gio.File.new_for_path(str(MARKS)).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+        self.watch.connect("changed", lambda *_: self.update())
+        each_minute(self.update)
 
     def find(self):
         devices = [proxy(path, NM + ".Device") for path in self.nm.get_cached_property("Devices") or []]
@@ -51,7 +54,6 @@ class Bar:
         level, plugged = battery()
         self.level.set_label(level)
         self.level.set_css_classes(["charging"] if plugged else [])
-        return True
 
 
 Bar()
